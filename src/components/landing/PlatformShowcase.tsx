@@ -1,277 +1,382 @@
 import { useState } from 'react';
 import {
-  CheckCircle2,
+  Activity,
+  Building2,
+  Check,
+  Database,
   Eye,
   Focus,
+  KeyRound,
   Keyboard,
-  ShieldAlert,
+  Shield,
+  ShieldCheck,
   Sparkles,
-  Timer,
-  WifiOff,
+  Users,
+  Wifi,
 } from 'lucide-react';
-import { Badge, ProgressRing } from '../ui';
 
-type ShowcaseTab = 'exam' | 'proctor' | 'grading';
+type RoleId = 'student' | 'teacher' | 'admin' | 'super_admin';
 
-const TABS: Array<{
-  id: ShowcaseTab;
+interface PlatformShowcaseProps {
+  onOpenAuth: (mode: 'login' | 'register') => void;
+}
+
+const ROLE_TABS: Array<{
+  id: RoleId;
   label: string;
-  headline: string;
-  summary: string;
-  bullets: Array<{ icon: typeof Focus; title: string; text: string }>;
+  heading: string;
+  intro: string;
+  cta: string;
+  points: Array<{ icon: typeof Focus; title: string; text: string }>;
 }> = [
   {
-    id: 'exam',
-    label: 'Student Exam Room',
-    headline: 'A calm exam room built for deep concentration',
-    summary:
-      'Students never lose work to flaky campus Wi-Fi. Focus Mode clears away clutter while keyboard shortcuts keep pacing effortless.',
-    bullets: [
+    id: 'student',
+    label: 'Student',
+    heading: 'Calm focus for students',
+    intro: 'Open your exam, stay in the zone, and never worry about losing an answer.',
+    cta: 'Sign in as Student →',
+    points: [
       {
         icon: Focus,
-        title: 'One-click Focus Mode',
-        text: 'Collapse extra navigation so only the current prompt, options, and timer stay on screen.',
+        title: 'Distraction-free rooms',
+        text: 'Focus Mode hides extra navigation so only your prompt and timer stay visible.',
       },
       {
-        icon: WifiOff,
-        title: 'Offline queue & instant sync',
-        text: 'Answers queue safely in the browser if a signal drops and replay automatically upon reconnect.',
+        icon: Wifi,
+        title: 'Offline auto-save',
+        text: 'Every change saves locally if Wi-Fi drops and syncs automatically on reconnect.',
       },
       {
         icon: Keyboard,
-        title: 'Fast keyboard navigation',
-        text: 'Select answers with 1–4, move with arrow keys, and press F to flag tricky questions for review.',
+        title: 'Fast keyboard flow',
+        text: 'Pick options with 1–4, move with arrow keys, and flag questions for later review.',
       },
     ],
   },
   {
-    id: 'proctor',
-    label: 'Live Proctor Wall',
-    headline: 'Spot check-ins and room signals at a glance',
-    summary:
-      'No walls of confusing numbers. Instructors see live presence dots, trust rings, and can send one-click reminders in seconds.',
-    bullets: [
+    id: 'teacher',
+    label: 'Teacher',
+    heading: 'Clear oversight for teachers',
+    intro: 'Check rooms in real time and finish essay grading without spreadsheet chaos.',
+    cta: 'Sign in as Teacher →',
+    points: [
       {
         icon: Eye,
-        title: 'Live handshake approvals',
-        text: 'Verify student check-in keys before timers begin so everyone starts fairly.',
+        title: 'Live room check-ins',
+        text: 'Approve student room keys instantly and view live progress across your class.',
       },
       {
-        icon: ShieldAlert,
-        title: 'Automated integrity policies',
-        text: 'Track tab switches and fullscreen exits with optional auto-submit limits set per campus.',
+        icon: Activity,
+        title: 'Gentle proctor alerts',
+        text: 'Send one-click focus reminders or step in when an integrity flag appears.',
       },
-      {
-        icon: Timer,
-        title: 'Server-verified countdowns',
-        text: 'Every room timer stays synced with the server so extensions and deadlines stay accurate.',
-      },
-    ],
-  },
-  {
-    id: 'grading',
-    label: 'AI Rubric Grading',
-    headline: 'Draft suggestions that keep faculty in full control',
-    summary:
-      'Objective questions grade immediately on submit. Essays open in a split workspace with transparent criteria and optional AI drafts.',
-    bullets: [
       {
         icon: Sparkles,
-        title: 'Clear Draft vs Final separation',
-        text: 'AI suggestions appear as distinct violet drafts — instructors always review and publish the final score.',
+        title: 'AI rubric drafts',
+        text: 'Review drafted criterion scores and feedback while keeping full control of final grades.',
+      },
+    ],
+  },
+  {
+    id: 'admin',
+    label: 'Admin',
+    heading: 'Simple controls for campus admins',
+    intro: 'Keep rosters, departments, and exam-integrity rules aligned across every course.',
+    cta: 'Sign in as Admin →',
+    points: [
+      {
+        icon: Users,
+        title: 'Roster management',
+        text: 'Provision student and faculty accounts with automatic institutional IDs.',
       },
       {
-        icon: CheckCircle2,
-        title: 'Criterion-by-criterion clarity',
-        text: 'Students see exact point breakdowns and written feedback the moment results are published.',
+        icon: Shield,
+        title: 'Shared exam policies',
+        text: 'Set fullscreen lock, handshake approval, and auto-submit limits once for everyone.',
       },
       {
-        icon: Eye,
-        title: 'Instant cohort insights',
-        text: 'Spot top missed concepts and pass-rate trends across sections without exporting spreadsheets.',
+        icon: Check,
+        title: 'Built-in support queue',
+        text: 'Track and resolve student or teacher issues in one calm timeline.',
+      },
+    ],
+  },
+  {
+    id: 'super_admin',
+    label: 'Super Admin',
+    heading: 'Trusted governance across campuses',
+    intro: 'Monitor institutions, audit sensitive actions, and download verified backups anytime.',
+    cta: 'Sign in as Super Admin →',
+    points: [
+      {
+        icon: Building2,
+        title: 'Multi-campus oversight',
+        text: 'Manage institutions and departments from a single unified console.',
+      },
+      {
+        icon: KeyRound,
+        title: 'Safe recovery workflow',
+        text: 'Approve single-use admin reset codes with automatic session revocation.',
+      },
+      {
+        icon: Database,
+        title: 'Verified backups',
+        text: 'Create and download SHA-256 checked SQLite snapshots whenever needed.',
       },
     ],
   },
 ];
 
-export function PlatformShowcase() {
-  const [activeTab, setActiveTab] = useState<ShowcaseTab>('exam');
-  const current = TABS.find((t) => t.id === activeTab) || TABS[0];
+export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
+  const [activeRole, setActiveRole] = useState<RoleId>('student');
+  const [approvedLucas, setApprovedLucas] = useState(false);
+  const [warnedMaya, setWarnedMaya] = useState(false);
+  const [fullscreenOn, setFullscreenOn] = useState(true);
+  const [handshakeOn, setHandshakeOn] = useState(true);
+  const [autoSubmitOn, setAutoSubmitOn] = useState(true);
+
+  const current = ROLE_TABS.find((r) => r.id === activeRole) || ROLE_TABS[0];
 
   return (
-    <section id="preview" className="border-t border-[var(--border)] bg-[var(--surface)]/45">
-      <div className="max-w-6xl mx-auto w-full px-6 py-14 space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold text-[var(--brand)]">Interactive platform tour</p>
-            <h2 className="text-2xl sm:text-3xl font-extrabold font-display text-[var(--ink)] tracking-tight">
-              Designed for every moment of exam day
+    <section id="portals" className="border-t border-[var(--border)] py-20 lg:py-24">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-12">
+        {/* Centered Header + 4-Tab Pill Bar */}
+        <div className="max-w-2xl mx-auto text-center space-y-6">
+          <div className="space-y-2.5">
+            <h2 className="text-3xl sm:text-4xl font-extrabold font-display tracking-tight text-[var(--ink)]">
+              Built for everyone on exam day
             </h2>
+            <p className="text-base text-[var(--muted)]">
+              Switch roles below to see how ExamShield Pro stays simple from check-in to final grade.
+            </p>
           </div>
 
           <div
             role="tablist"
-            aria-label="Platform preview modes"
-            className="inline-flex p-1 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] overflow-x-auto max-w-full"
+            aria-label="Explore by role"
+            className="inline-flex flex-wrap justify-center gap-1 p-1 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]"
           >
-            {TABS.map((t) => {
-              const active = t.id === activeTab;
+            {ROLE_TABS.map((tab) => {
+              const active = tab.id === activeRole;
               return (
                 <button
-                  key={t.id}
-                  role="tab"
+                  key={tab.id}
                   type="button"
+                  role="tab"
                   aria-selected={active}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                  onClick={() => setActiveRole(tab.id)}
+                  className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  {t.label}
+                  {tab.label}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          {/* Left: Miniature Interactive UI Window */}
-          <div className="lg:col-span-7 bento-card overflow-hidden">
-            <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--surface-2)]/70 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5" aria-hidden="true">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#F43F5E]/75" />
-                <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]/75" />
-                <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]/75" />
-              </div>
-              <span className="text-[11px] font-mono text-[var(--muted)]">
-                {activeTab === 'exam'
-                  ? 'examshield.pro/student/room'
-                  : activeTab === 'proctor'
-                    ? 'examshield.pro/teacher/monitor'
-                    : 'examshield.pro/teacher/grading'}
-              </span>
-              <Badge tone="lime" dot>
-                Live Preview
-              </Badge>
-            </div>
-
-            <div className="p-5 sm:p-6 bg-[var(--bg)]/55">
-              {activeTab === 'exam' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Badge tone="indigo">Focus Mode On</Badge>
-                      <span className="text-xs font-mono text-[var(--muted)]">Q7 / 15</span>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-[#0F172A] text-[#C8F560] font-mono text-xs font-bold tabular-nums">
-                      34:50
-                    </span>
-                  </div>
-
-                  <div className="soft-card p-4 space-y-3">
-                    <p className="text-sm font-semibold text-[var(--ink)]">
-                      Explain why normalization reduces update anomalies in relational schemas.
-                    </p>
-                    <div className="rounded-xl border border-[var(--brand-border)] bg-[var(--surface-2)]/60 p-3 text-xs text-[var(--muted)] leading-relaxed">
-                      Decomposing tables into Third Normal Form eliminates transitive dependencies so each fact is stored once...
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-[var(--muted)]">
-                      <span className="font-mono">48 words · Auto-saved 2s ago</span>
-                      <span className="font-mono">← Prev · Next → · F Flag</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === 'proctor' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {[
-                    { name: 'Elena Rostova', key: 'HK-8F2A', trust: 99, state: 'In Progress', tone: 'emerald' as const },
-                    { name: 'Marcus Chen', key: 'HK-4C9B', trust: 74, state: '1 Tab Switch', tone: 'amber' as const },
-                    { name: 'Sofia Alvarez', key: 'HK-2D1E', trust: 100, state: 'Waiting Key', tone: 'indigo' as const },
-                    { name: 'Liam Brooks', key: 'HK-9A7C', trust: 96, state: 'In Progress', tone: 'emerald' as const },
-                  ].map((s) => (
-                    <div key={s.key} className="soft-card p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[var(--ink)] truncate">{s.name}</p>
-                          <p className="text-[10px] font-mono text-[var(--muted)]">{s.key}</p>
-                        </div>
-                        <ProgressRing value={s.trust} size={34} stroke={3.5} tone={s.tone} />
-                      </div>
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border)]">
-                        <Badge tone={s.tone}>{s.state}</Badge>
-                        <span className="text-[10px] font-semibold text-[var(--brand)]">
-                          {s.state === 'Waiting Key' ? 'Unlock →' : 'Quick Warn'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {activeTab === 'grading' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="rounded-2xl border border-[var(--brand-border)] bg-[var(--brand-soft)] p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--brand)]">
-                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                        AI Draft Suggestion
-                      </span>
-                      <span className="font-mono text-xs font-bold text-[var(--brand)]">18 / 20</span>
-                    </div>
-                    <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      Clearly identifies functional dependencies and gives a concrete example of an update anomaly.
-                    </p>
-                    <div className="flex gap-1.5 flex-wrap">
-                      <Badge tone="indigo">Concept 9/10</Badge>
-                      <Badge tone="indigo">Examples 9/10</Badge>
-                    </div>
-                  </div>
-
-                  <div className="soft-card p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[var(--ink)]">Final Faculty Score</span>
-                      <Badge tone="emerald">Published</Badge>
-                    </div>
-                    <p className="text-2xl font-extrabold font-display tabular-nums text-[var(--ink)]">
-                      19 <span className="text-xs font-normal text-[var(--muted)]">/ 20 pts</span>
-                    </p>
-                    <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      Instructor note: Great clarity on 3NF decomposition.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Right: 3 Crisp Feature Bullets */}
-          <div className="lg:col-span-5 space-y-5">
+        {/* Clean 2-Column Stage */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          {/* Left: Borderless Typography & List */}
+          <div className="lg:col-span-5 space-y-7">
             <div className="space-y-2">
-              <h3 className="text-xl font-bold font-display text-[var(--ink)] leading-snug">
-                {current.headline}
+              <h3 className="text-2xl font-bold font-display tracking-tight text-[var(--ink)]">
+                {current.heading}
               </h3>
-              <p className="text-sm text-[var(--muted)] leading-relaxed">{current.summary}</p>
+              <p className="text-sm sm:text-base text-[var(--muted)] leading-relaxed">
+                {current.intro}
+              </p>
             </div>
 
-            <div className="space-y-3">
-              {current.bullets.map((item) => {
-                const Icon = item.icon;
+            <div className="space-y-5">
+              {current.points.map((point) => {
+                const Icon = point.icon;
                 return (
-                  <div key={item.title} className="soft-card p-3.5 flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-[var(--brand-soft)] text-[var(--brand)] flex items-center justify-center shrink-0 mt-0.5">
+                  <div key={point.title} className="flex items-start gap-3.5">
+                    <span className="w-8 h-8 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] flex items-center justify-center shrink-0 mt-0.5">
                       <Icon className="w-4 h-4" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-[var(--ink)]">{item.title}</p>
-                      <p className="text-xs text-[var(--muted)] mt-0.5 leading-relaxed">{item.text}</p>
+                    </span>
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-semibold text-[var(--ink)]">{point.title}</p>
+                      <p className="text-sm text-[var(--muted)] leading-relaxed">{point.text}</p>
                     </div>
                   </div>
                 );
               })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onOpenAuth('login')}
+              className="inline-flex items-center text-sm font-semibold text-[var(--brand)] hover:text-[var(--brand-hover)] transition-colors cursor-pointer"
+            >
+              {current.cta}
+            </button>
+          </div>
+
+          {/* Right: ONE Crisp, Uncluttered Preview Card per Role */}
+          <div className="lg:col-span-7">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[0_20px_50px_-24px_rgba(15,23,42,0.12)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.5)] overflow-hidden">
+              {activeRole === 'student' && (
+                <>
+                  <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
+                    <span className="text-xs font-mono font-semibold text-[var(--muted)]">Q7 of 15</span>
+                    <span className="text-xs font-medium text-[#059669] dark:text-[#34D399]">
+                      Saved 2s ago
+                    </span>
+                  </div>
+                  <div className="p-6 sm:p-8 space-y-5">
+                    <p className="text-base font-semibold text-[var(--ink)] leading-snug">
+                      Why does Third Normal Form reduce update anomalies in relational databases?
+                    </p>
+                    <p className="text-sm text-[var(--muted)] leading-relaxed border-l-2 border-[var(--brand)] pl-4">
+                      Removing transitive dependencies ensures each fact lives in one table, so a single update keeps every related record consistent without conflicting copies.
+                    </p>
+                  </div>
+                  <div className="px-6 py-4 border-t border-[var(--border)] flex items-center justify-between">
+                    <span className="text-sm font-medium text-[var(--muted)]">Previous</span>
+                    <span className="px-4 py-1.5 rounded-lg bg-[var(--brand)] text-white text-sm font-semibold">
+                      Next
+                    </span>
+                  </div>
+                </>
+              )}
+
+              {activeRole === 'teacher' && (
+                <>
+                  <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-[var(--ink)]">CS-301 Live Room</span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]">
+                      <span className="w-2 h-2 rounded-full bg-[#C8F560] ring-1 ring-[#0F172A]/15" aria-hidden="true" />
+                      3 students
+                    </span>
+                  </div>
+                  <div className="divide-y divide-[var(--border)]">
+                    <div className="px-6 py-4 flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--ink)]">Anika Rao</p>
+                        <p className="text-xs text-[var(--muted)]">In Exam</p>
+                      </div>
+                      <span className="font-mono text-sm font-semibold tabular-nums text-[#059669] dark:text-[#34D399]">
+                        98%
+                      </span>
+                    </div>
+
+                    <div className="px-6 py-4 flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--ink)]">Lucas Silva</p>
+                        <p className="text-xs text-[var(--muted)]">{approvedLucas ? 'In Exam' : 'Waiting'}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setApprovedLucas((v) => !v)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          approvedLucas
+                            ? 'bg-[#10B981]/12 text-[#059669] dark:text-[#34D399]'
+                            : 'bg-[var(--brand)] text-white hover:bg-[var(--brand-hover)]'
+                        }`}
+                      >
+                        {approvedLucas ? 'Approved' : 'Approve'}
+                      </button>
+                    </div>
+
+                    <div className="px-6 py-4 flex items-center justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--ink)]">Maya Lin</p>
+                        <p className="text-xs text-[#B45309] dark:text-[#FBBF24]">1 Alert</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setWarnedMaya((v) => !v)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                          warnedMaya
+                            ? 'border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#B45309] dark:text-[#FBBF24]'
+                            : 'border-[var(--border)] text-[var(--ink)] hover:bg-[var(--surface-2)]'
+                        }`}
+                      >
+                        {warnedMaya ? 'Warned' : 'Warn'}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {activeRole === 'admin' && (
+                <>
+                  <div className="px-6 py-5 border-b border-[var(--border)] flex items-baseline justify-between gap-3">
+                    <span className="text-sm font-semibold text-[var(--ink)]">Campus Overview</span>
+                    <span className="font-mono text-2xl font-extrabold tabular-nums text-[var(--ink)]">
+                      1,420 <span className="font-sans text-xs font-medium text-[var(--muted)]">Active Students</span>
+                    </span>
+                  </div>
+                  <div className="divide-y divide-[var(--border)]">
+                    {[
+                      { label: 'Fullscreen Lock', checked: fullscreenOn, toggle: () => setFullscreenOn((v) => !v) },
+                      { label: 'Proctor Handshake', checked: handshakeOn, toggle: () => setHandshakeOn((v) => !v) },
+                      { label: 'Auto-Submit Limit', checked: autoSubmitOn, toggle: () => setAutoSubmitOn((v) => !v) },
+                    ].map((policy) => (
+                      <div key={policy.label} className="px-6 py-4 flex items-center justify-between gap-4">
+                        <span className="text-sm font-medium text-[var(--ink)]">{policy.label}</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={policy.checked}
+                          aria-label={policy.label}
+                          onClick={policy.toggle}
+                          className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                            policy.checked ? 'bg-[var(--brand)]' : 'bg-[var(--surface-2)] border border-[var(--border)]'
+                          }`}
+                        >
+                          <span
+                            className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                              policy.checked ? 'translate-x-5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {activeRole === 'super_admin' && (
+                <div className="divide-y divide-[var(--border)]">
+                  <div className="px-6 py-5 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <ShieldCheck className="w-5 h-5 text-[var(--brand)] shrink-0" aria-hidden="true" />
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--ink)]">2 Campuses Active</p>
+                        <p className="text-xs text-[var(--muted)]">All systems healthy</p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#059669] dark:text-[#34D399]">
+                      <span className="w-2 h-2 rounded-full bg-[#C8F560] ring-1 ring-[#0F172A]/15" aria-hidden="true" />
+                      Healthy
+                    </span>
+                  </div>
+
+                  <div className="px-6 py-4 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-mono font-semibold text-[var(--brand)]">PASSWORD_RESET_REDEEMED</p>
+                      <p className="text-sm text-[var(--ink)] mt-0.5">Admin recovery completed and old sessions revoked.</p>
+                    </div>
+                    <span className="text-xs text-[var(--muted)] font-mono shrink-0">2m ago</span>
+                  </div>
+
+                  <div className="px-6 py-4 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--ink)]">Verified Backup · Ready</p>
+                      <p className="text-xs text-[var(--muted)]">SHA-256 checksum confirmed</p>
+                    </div>
+                    <span className="px-3 py-1 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] text-xs font-semibold shrink-0">
+                      Download
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

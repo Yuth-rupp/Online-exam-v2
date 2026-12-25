@@ -9,22 +9,37 @@ import { Badge, Button } from '../../components/ui';
 export function PasswordRequests() {
   const { data, token, pushToast, refreshState } = useApp();
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // One-time codes are never persisted or returned in /api/state; hold them in memory only for the approver's current view.
+  const [oneTimeCodes, setOneTimeCodes] = useState<Record<string, { code: string; expiresAt: string | null }>>({});
 
   const handleDecision = async (id: string, status: 'approved' | 'rejected') => {
     try {
-      const res = await apiRequest<{ request: { tempCode: string | null } }>(
+      const res = await apiRequest<{ issuedCode: string | null; expiresAt: string | null }>(
         `/api/password-requests/${id}`,
         { method: 'PATCH', body: JSON.stringify({ status }) },
         token
       );
+      if (status === 'approved' && res.issuedCode) {
+        setOneTimeCodes((prev) => ({
+          ...prev,
+          [id]: { code: res.issuedCode!, expiresAt: res.expiresAt ?? null },
+        }));
+      }
       await refreshState();
       pushToast({
         title: status === 'approved' ? 'Reset Approved' : 'Reset Rejected',
-        message: status === 'approved' ? `One-time code issued: ${res.request.tempCode}` : 'Request closed.',
+        message:
+          status === 'approved' && res.issuedCode
+            ? `One-time code issued (shown once below, expires in 15 min): ${res.issuedCode}`
+            : 'Request closed.',
         severity: status === 'approved' ? 'success' : 'warning',
       });
-    } catch {
-      pushToast({ title: 'Error', message: 'Unable to process request.', severity: 'critical' });
+    } catch (err) {
+      pushToast({
+        title: 'Error',
+        message: err instanceof Error ? err.message : 'Unable to process request.',
+        severity: 'critical',
+      });
     }
   };
 
@@ -48,7 +63,7 @@ export function PasswordRequests() {
           Admin Password Reset Requests
         </h1>
         <p className="text-sm text-[var(--muted)] mt-1">
-          Approve or reject recovery requests from Institution Admins with logged one-time reset codes.
+          Approve or reject recovery requests. Issued codes are hashed on the server, expire after 15 minutes, and are shown once.
         </p>
       </div>
 
@@ -61,7 +76,9 @@ export function PasswordRequests() {
       ) : (
         <div className="space-y-3">
           {data.passwordResetRequests.map((req) => {
-            const isRedeemed = req.status === 'approved' && !req.tempCode;
+            const issued = oneTimeCodes[req.id];
+            const isRedeemed = Boolean(req.tempCodeRedeemedAt);
+            const isActiveHashed = req.status === 'approved' && req.hasActiveCode && !isRedeemed;
             return (
               <div
                 key={req.id}
@@ -81,21 +98,25 @@ export function PasswordRequests() {
                         Redeemed
                       </Badge>
                     )}
+                    {isActiveHashed && !issued && (
+                      <Badge variant="brand">Code Issued (Hidden)</Badge>
+                    )}
                   </div>
                   <p className="text-xs text-[var(--muted)]">{req.reason}</p>
                   <p className="text-[11px] font-mono text-[var(--muted)] tabular-nums">
                     Requested {formatDateTime(req.createdAt)}
                     {req.reviewedBy ? ` · Reviewed by ${req.reviewedBy}` : ''}
+                    {isActiveHashed && req.tempCodeExpiresAt ? ` · Expires ${formatDateTime(req.tempCodeExpiresAt)}` : ''}
                   </p>
-                  {req.tempCode && (
+                  {issued && !isRedeemed && (
                     <div className="inline-flex items-center gap-2 mt-1.5 px-3 py-1.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25">
                       <span className="text-xs font-mono font-bold text-[#047857] dark:text-[#34D399] tabular-nums">
-                        One-Time Code: {req.tempCode}
+                        Shown Once: {issued.code}
                       </span>
                       <button
                         type="button"
-                        onClick={() => void handleCopyCode(req.id, req.tempCode!)}
-                        aria-label={`Copy reset code ${req.tempCode}`}
+                        onClick={() => void handleCopyCode(req.id, issued.code)}
+                        aria-label={`Copy reset code ${issued.code}`}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[var(--surface)] text-[var(--ink)] border border-[var(--border)] hover:border-[var(--brand)]/50 transition-colors cursor-pointer"
                       >
                         {copiedId === req.id ? (

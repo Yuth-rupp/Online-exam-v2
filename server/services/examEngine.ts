@@ -1,4 +1,4 @@
-import { getState, newId, saveState } from '../store.ts';
+import { getState, newId, saveSessionWithFlags, saveSubmissionAtomic } from '../store.ts';
 import type { ExamSession, FlagSeverity, IntegrityFlag, Submission } from '../types.ts';
 
 /** Small grace period after deadline for in-flight network saves (15 seconds). */
@@ -88,7 +88,7 @@ export function validateAndRecordFlags(
     if (session.status === 'in_progress') {
       session.status = 'flagged';
     }
-    saveState();
+    saveSessionWithFlags(session);
   }
 
   return { accepted, deduplicated };
@@ -103,7 +103,14 @@ export function finalizeSubmissionFromSession(
   reasonLabel?: string
 ): Submission {
   const state = getState();
-  const exam = state.exams.find((e) => e.id === examId)!;
+  if (sessionId) {
+    const existing = state.submissions.find((s) => s.sessionId === sessionId);
+    if (existing) return existing;
+  }
+  const exam = state.exams.find((e) => e.id === examId);
+  if (!exam) {
+    throw new Error('EXAM_NOT_FOUND');
+  }
   const questions = state.questions.filter((q) => q.examId === exam.id);
   let autoScore = 0;
   let maxScore = 0;
@@ -113,7 +120,7 @@ export function finalizeSubmissionFromSession(
     maxScore += q.points;
     const ans = String(answers[q.id] || '').trim();
     if (q.type === 'mcq') {
-      if (ans && ans === q.correctAnswer) autoScore += q.points;
+      if (ans && ans === String(q.correctAnswer || '').trim()) autoScore += q.points;
     } else {
       hasManual = true;
     }
@@ -151,7 +158,6 @@ export function finalizeSubmissionFromSession(
     receiptCode,
   };
 
-  state.submissions.unshift(submission);
   if (session) {
     session.status = forced ? 'force_ended' : 'submitted';
     session.submittedAt = submission.submittedAt;
@@ -159,6 +165,38 @@ export function finalizeSubmissionFromSession(
     session.draftAnswers = answers;
     session.answeredCount = Object.values(answers).filter((v) => String(v || '').trim().length > 0).length;
   }
-  saveState();
+  try {
+    saveSubmissionAtomic(submission, session ?? null, state.idCounters.receipt);
+  } catch (err) {
+    // Handle concurrent race on SQLite UNIQUE(session_id) index cleanly
+    if (sessionId) {
+      const winner = state.submissions.find((s) => s.sessionId === sessionId && s.id !== submission.id);
+      if (winner) return winner;
+    }
+    throw err;
+  }
+  state.submissions.unshift(submission);
   return submission;
+}
+
+/** Auto-submits any active exam sessions whose server deadline + grace period has elapsed. */
+export function finalizeExpiredSessions(nowMs = Date.now()): Array<{ session: ExamSession; submission: Submission }> {
+  const state = getState();
+  const expired = state.sessions.filter(
+    (s) => (s.status === 'in_progress' || s.status === 'flagged') && isSessionExpired(s, nowMs, true)
+  );
+  const finalized: Array<{ session: ExamSession; submission: Submission }> = [];
+  for (const session of expired) {
+    if (!state.exams.some((e) => e.id === session.examId)) continue;
+    const submission = finalizeSubmissionFromSession(
+      session.id,
+      session.examId,
+      session.studentId,
+      session.draftAnswers,
+      false,
+      'Automatically submitted when the server-verified exam timer expired.'
+    );
+    finalized.push({ session, submission });
+  }
+  return finalized;
 }

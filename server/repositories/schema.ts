@@ -27,6 +27,7 @@ export const ALL_DATA_TABLES = [
   'audit_logs',
   'backups',
   'security_policy',
+  'institution_security_policies',
   'global_settings',
   'id_counters',
 ] as const;
@@ -74,6 +75,9 @@ export const SCHEMA_SQL = `
     telegram_username TEXT NOT NULL DEFAULT '',
     avatar_key TEXT,
     avatar_url TEXT,
+    totp_secret TEXT,
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
+    totp_recovery_hashes_json TEXT NOT NULL DEFAULT '[]',
     last_login_at TEXT,
     created_at TEXT NOT NULL
   );
@@ -187,6 +191,7 @@ export const SCHEMA_SQL = `
     risk_score INTEGER NOT NULL DEFAULT 0,
     trust_score INTEGER NOT NULL DEFAULT 100,
     draft_answers_json TEXT NOT NULL DEFAULT '{}',
+    draft_revision INTEGER NOT NULL DEFAULT 0,
     flagged_question_ids_json TEXT NOT NULL DEFAULT '[]',
     warnings_json TEXT NOT NULL DEFAULT '[]',
     started_at TEXT NOT NULL,
@@ -236,11 +241,13 @@ export const SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_submissions_exam_id ON submissions(exam_id);
   CREATE INDEX IF NOT EXISTS idx_submissions_student_id ON submissions(student_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_submissions_session_id_unique ON submissions(session_id) WHERE session_id IS NOT NULL;
 
   CREATE TABLE IF NOT EXISTS notifications (
     id TEXT PRIMARY KEY,
     target_role TEXT NOT NULL,
     target_user_id TEXT,
+    institution_id TEXT,
     title TEXT NOT NULL,
     message TEXT NOT NULL,
     severity TEXT NOT NULL CHECK (severity IN ('info', 'success', 'warning', 'critical')),
@@ -274,6 +281,9 @@ export const SCHEMA_SQL = `
     reason TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
     temp_code TEXT,
+    temp_code_hash TEXT,
+    temp_code_expires_at TEXT,
+    temp_code_redeemed_at TEXT,
     reviewed_by TEXT,
     created_at TEXT NOT NULL,
     reviewed_at TEXT,
@@ -285,6 +295,7 @@ export const SCHEMA_SQL = `
     actor_id TEXT,
     actor_name TEXT NOT NULL,
     role TEXT NOT NULL,
+    institution_id TEXT,
     action TEXT NOT NULL,
     target_model TEXT NOT NULL,
     target_id TEXT NOT NULL,
@@ -312,6 +323,16 @@ export const SCHEMA_SQL = `
 
   CREATE TABLE IF NOT EXISTS security_policy (
     id INTEGER PRIMARY KEY CHECK (id = 1),
+    max_tab_switches INTEGER NOT NULL DEFAULT 3,
+    frame_poll_interval_seconds INTEGER NOT NULL DEFAULT 15,
+    mandatory_fullscreen INTEGER NOT NULL DEFAULT 1,
+    require_access_code INTEGER NOT NULL DEFAULT 1,
+    require_proctor_handshake INTEGER NOT NULL DEFAULT 1,
+    auto_submit_on_violation_limit INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS institution_security_policies (
+    institution_id TEXT PRIMARY KEY,
     max_tab_switches INTEGER NOT NULL DEFAULT 3,
     frame_poll_interval_seconds INTEGER NOT NULL DEFAULT 15,
     mandatory_fullscreen INTEGER NOT NULL DEFAULT 1,

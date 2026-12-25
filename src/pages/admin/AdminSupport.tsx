@@ -22,8 +22,12 @@ export function AdminSupport() {
       );
       await refreshState();
       pushToast({ title: 'Ticket Updated', message: `Marked as ${status.replace('_', ' ')}.`, severity: 'success' });
-    } catch {
-      pushToast({ title: 'Error', message: 'Unable to update ticket.', severity: 'critical' });
+    } catch (err) {
+      pushToast({
+        title: 'Error',
+        message: err instanceof Error ? err.message : 'Unable to update ticket.',
+        severity: 'critical',
+      });
     }
   };
 

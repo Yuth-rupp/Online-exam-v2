@@ -53,6 +53,9 @@ export interface UserRecord {
   telegramUsername: string;
   avatarKey: 'student' | 'teacher' | 'admin' | 'super_admin' | null;
   avatarUrl?: string | null;
+  totpSecret?: string | null;
+  totpEnabled?: boolean;
+  totpRecoveryCodeHashes?: string[];
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -81,7 +84,7 @@ export interface UserSettings {
   updatedAt: string;
 }
 
-export type SafeUser = Omit<UserRecord, 'passwordHash'>;
+export type SafeUser = Omit<UserRecord, 'passwordHash' | 'totpSecret' | 'totpRecoveryCodeHashes'>;
 
 export interface Course {
   id: string;
@@ -167,6 +170,8 @@ export interface ExamSession {
   trustScore: number;
   flags: IntegrityFlag[];
   draftAnswers: Record<string, string>;
+  /** Monotonic revision counter preventing out-of-order autosaves from overwriting newer answers. */
+  draftRevision?: number;
   flaggedQuestionIds: string[];
   warningsFromTeacher: { id: string; message: string; timestamp: string }[];
   startedAt: string;
@@ -207,6 +212,7 @@ export interface NotificationItem {
   id: string;
   targetRole: UserRole | 'all';
   targetUserId: string | null;
+  institutionId?: string | null;
   title: string;
   message: string;
   severity: 'info' | 'success' | 'warning' | 'critical';
@@ -236,6 +242,10 @@ export interface PasswordResetRequest {
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
   tempCode: string | null;
+  tempCodeHash?: string | null;
+  tempCodeExpiresAt?: string | null;
+  tempCodeRedeemedAt?: string | null;
+  hasActiveCode?: boolean;
   reviewedBy: string | null;
   createdAt: string;
   reviewedAt: string | null;
@@ -246,6 +256,7 @@ export interface AuditLog {
   actorId: string | null;
   actorName: string;
   role: UserRole | 'system';
+  institutionId?: string | null;
   action: string;
   targetModel: string;
   targetId: string;
@@ -303,6 +314,7 @@ export interface AppState {
   auditLogs: AuditLog[];
   backups: BackupSnapshot[];
   policy: SecurityPolicy;
+  policiesByInstitution: Record<string, SecurityPolicy>;
   globalSettings: GlobalSettings;
   hiddenExamIdsByUser: Record<string, string[]>;
   idCounters: {
@@ -344,7 +356,23 @@ export interface StateRepository {
   getTableNames?(): string[];
   createBackupSnapshotFile?(backupId: string): { fileName: string; sizeMb: number; checksum: string; tablesCount: number };
   getBackupFilePath?(fileName: string): string | null;
+  verifyBackupSnapshotFile?(
+    fileName: string,
+    expectedChecksum?: string
+  ): { ok: boolean; actualChecksum?: string; tablesCount?: number; integrity?: string; reason?: string };
   deleteBackupFile?(fileName: string): void;
   clearBackupFiles?(): void;
+  saveSessionHeartbeat?(session: ExamSession): void;
+  saveSessionProgress?(session: ExamSession): void;
+  saveSessionWithFlags?(session: ExamSession): void;
+  saveSubmissionAtomic?(submission: Submission, session: ExamSession | null, receiptCounter: number): void;
+  saveAuditLogRow?(log: AuditLog, maxKeep?: number): void;
+  saveNotificationRow?(notif: NotificationItem, maxKeep?: number): void;
+  saveBackupRow?(backup: BackupSnapshot): void;
+  deleteBackupRow?(backupId: string): void;
+  restoreFromBackupFile?(
+    fileName: string,
+    expectedChecksum?: string
+  ): { ok: boolean; tablesRestored?: number; integrity?: string; actualChecksum?: string; reason?: string };
   close(): void;
 }

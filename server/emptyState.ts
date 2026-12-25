@@ -27,6 +27,7 @@ export function createEmptyState(): AppState {
       requireProctorHandshake: true,
       autoSubmitOnViolationLimit: false,
     },
+    policiesByInstitution: {},
     globalSettings: {
       platformName: 'ExamShield Pro',
       maintenanceMode: false,

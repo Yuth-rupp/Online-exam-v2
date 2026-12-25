@@ -54,6 +54,7 @@ export interface SafeUser {
   telegramUsername: string;
   avatarKey: 'student' | 'teacher' | 'admin' | 'super_admin' | null;
   avatarUrl?: string | null;
+  totpEnabled?: boolean;
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -106,7 +107,7 @@ export interface Question {
   points: number;
   prompt: string;
   options: string[];
-  correctAnswer: string;
+  correctAnswer?: string;
   rubric: RubricCriterion[];
   tags?: string[];
   csvData?: string;
@@ -123,7 +124,7 @@ export interface Exam {
   departmentId: string;
   title: string;
   description: string;
-  accessCode: string;
+  accessCode?: string;
   durationMinutes: number;
   passingPercent: number;
   status: 'live' | 'scheduled' | 'completed' | 'draft';
@@ -161,6 +162,7 @@ export interface ExamSession {
   trustScore: number;
   flags: IntegrityFlag[];
   draftAnswers: Record<string, string>;
+  draftRevision?: number;
   flaggedQuestionIds: string[];
   warningsFromTeacher: { id: string; message: string; timestamp: string }[];
   startedAt: string;
@@ -230,6 +232,9 @@ export interface PasswordResetRequest {
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
   tempCode: string | null;
+  tempCodeExpiresAt?: string | null;
+  tempCodeRedeemedAt?: string | null;
+  hasActiveCode?: boolean;
   reviewedBy: string | null;
   createdAt: string;
   reviewedAt: string | null;

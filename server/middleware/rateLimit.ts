@@ -73,5 +73,24 @@ export const demoSessionLimiter = createRateLimiter({
   },
 });
 export const registerLimiter = createRateLimiter({ name: 'register', windowMs: 60_000, max: 5 });
-export const writeLimiter = createRateLimiter({ name: 'write', windowMs: 60_000, max: 120 });
+export const writeLimiter = createRateLimiter({
+  name: 'write',
+  windowMs: 60_000,
+  max: 180,
+  keyGenerator: (req) => {
+    const userId = (req as Request & { user?: { id?: string } }).user?.id;
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    return userId ? `${ip}:${userId}` : ip;
+  },
+});
+export const proctorLimiter = createRateLimiter({
+  name: 'proctor_write',
+  windowMs: 60_000,
+  max: 600,
+  keyGenerator: (req) => {
+    const userId = (req as Request & { user?: { id?: string } }).user?.id;
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    return userId ? `${ip}:${userId}` : ip;
+  },
+});
 export const aiLimiter = createRateLimiter({ name: 'ai', windowMs: 60_000, max: 20 });

@@ -9,7 +9,7 @@ import { Button, Modal, Tabs } from '../../components/ui';
 import type { SafeUser } from '../../types';
 
 export function AdminUsers() {
-  const { data, token, globalSearch, pushToast, refreshState } = useApp();
+  const { data, user, token, globalSearch, pushToast, refreshState } = useApp();
   const [roleFilter, setRoleFilter] = useState<'all' | 'student' | 'teacher' | 'admin'>('all');
   const [localSearch, setLocalSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -86,8 +86,12 @@ export function AdminUsers() {
         message: `${u.fullName}: Force password change ${!u.mustChangePassword ? 'enabled' : 'cleared'}.`,
         severity: 'info',
       });
-    } catch {
-      pushToast({ title: 'Update Failed', message: 'Unable to update flag.', severity: 'critical' });
+    } catch (err) {
+      pushToast({
+        title: 'Update Failed',
+        message: err instanceof Error ? err.message : 'Unable to update flag.',
+        severity: 'critical',
+      });
     }
   };
 
@@ -104,8 +108,12 @@ export function AdminUsers() {
       );
       await refreshState();
       pushToast({ title: 'Account Status Changed', message: `${u.fullName} is now ${next}.`, severity: 'info' });
-    } catch {
-      pushToast({ title: 'Update Failed', message: 'Unable to change status.', severity: 'critical' });
+    } catch (err) {
+      pushToast({
+        title: 'Update Failed',
+        message: err instanceof Error ? err.message : 'Unable to change status.',
+        severity: 'critical',
+      });
     }
   };
 
@@ -128,7 +136,12 @@ export function AdminUsers() {
         '/api/departments',
         {
           method: 'POST',
-          body: JSON.stringify({ name: deptName, code: deptCode, headName: deptHead, institutionId: data?.institutions[0]?.id }),
+          body: JSON.stringify({
+            name: deptName,
+            code: deptCode,
+            headName: deptHead,
+            institutionId: user?.institutionId || data?.institutions[0]?.id,
+          }),
         },
         token
       );

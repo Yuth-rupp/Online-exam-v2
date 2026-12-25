@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiRequest } from '../../lib/api';
+import { ConfirmModal } from '../../components/ConfirmModal';
 import { EmptyState } from '../../components/StateCards';
 import { Button, Tabs } from '../../components/ui';
 import { CourseManagerPanel } from '../../components/teacher/CourseManagerPanel';
 import { ExamPublisherModal } from '../../components/teacher/ExamPublisherModal';
 import { QuestionEditorModal } from '../../components/teacher/QuestionEditorModal';
 import { ExamPreviewModal } from '../../components/teacher/ExamPreviewModal';
-import type { Exam, RubricCriterion } from '../../types';
+import type { Exam, Question, RubricCriterion } from '../../types';
 
 export function CourseQuestionBank() {
   const { data, userSettings, token, globalSearch, pushToast, refreshState } = useApp();
@@ -21,6 +22,7 @@ export function CourseQuestionBank() {
   const [examModal, setExamModal] = useState(false);
   const [questionModal, setQuestionModal] = useState(false);
   const [previewExam, setPreviewExam] = useState<Exam | null>(null);
+  const [deleteQuestionTarget, setDeleteQuestionTarget] = useState<Question | null>(null);
   const [busy, setBusy] = useState(false);
 
   const allTags = useMemo(() => {
@@ -151,13 +153,22 @@ export function CourseQuestionBank() {
     }
   };
 
-  const handleDeleteQuestion = async (id: string) => {
+  const handleDeleteQuestion = async () => {
+    if (!deleteQuestionTarget) return;
+    setBusy(true);
     try {
-      await apiRequest(`/api/questions/${id}`, { method: 'DELETE' }, token);
+      await apiRequest(`/api/questions/${deleteQuestionTarget.id}`, { method: 'DELETE' }, token);
+      setDeleteQuestionTarget(null);
       await refreshState();
       pushToast({ title: 'Question Removed', message: 'Deleted from question bank.', severity: 'info' });
-    } catch {
-      pushToast({ title: 'Error', message: 'Could not delete question.', severity: 'critical' });
+    } catch (err) {
+      pushToast({
+        title: 'Error',
+        message: err instanceof Error ? err.message : 'Could not delete question.',
+        severity: 'critical',
+      });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -298,7 +309,7 @@ export function CourseQuestionBank() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => void handleDeleteQuestion(q.id)}
+                    onClick={() => setDeleteQuestionTarget(q)}
                     className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[#E11D48] hover:bg-[#F43F5E]/10 transition-colors cursor-pointer"
                     title="Delete question"
                     aria-label="Delete question"
@@ -346,6 +357,17 @@ export function CourseQuestionBank() {
         exam={previewExam}
         questions={data.questions}
         onClose={() => setPreviewExam(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteQuestionTarget)}
+        title="Delete Question?"
+        description="Remove this question permanently from the question bank? Existing submissions are unaffected."
+        confirmLabel="Delete Question"
+        danger
+        busy={busy}
+        onCancel={() => setDeleteQuestionTarget(null)}
+        onConfirm={() => void handleDeleteQuestion()}
       />
     </div>
   );

@@ -42,8 +42,12 @@ export function AdminExamsPolicy() {
       );
       await refreshState();
       pushToast({ title: 'Exam Updated', message: `${exam.title} set to ${nextStatus}.`, severity: 'info' });
-    } catch {
-      pushToast({ title: 'Failed', message: 'Unable to update exam.', severity: 'critical' });
+    } catch (err) {
+      pushToast({
+        title: 'Failed',
+        message: err instanceof Error ? err.message : 'Unable to update exam.',
+        severity: 'critical',
+      });
     }
   };
 

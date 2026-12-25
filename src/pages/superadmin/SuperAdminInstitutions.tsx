@@ -77,7 +77,7 @@ export function SuperAdminInstitutions() {
             name: dName,
             code: dCode,
             headName: dHead,
-            institutionId: dInstId || data?.institutions[0]?.id || undefined,
+            institutionId: dInstId || undefined,
           }),
         },
         token
@@ -108,7 +108,14 @@ export function SuperAdminInstitutions() {
         </div>
 
         <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setDeptOpen(true)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setDInstId(data.institutions[0]?.id || '');
+              setDeptOpen(true);
+            }}
+          >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Add Department
           </Button>
@@ -262,7 +269,7 @@ export function SuperAdminInstitutions() {
         <form onSubmit={handleAddDept} className="space-y-4 text-xs">
           {data.institutions.length > 0 && (
             <select
-              value={dInstId || data.institutions[0]?.id || ''}
+              value={dInstId}
               onChange={(e) => setDInstId(e.target.value)}
               className="field-input text-xs"
             >

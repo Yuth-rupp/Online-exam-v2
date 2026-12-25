@@ -50,32 +50,63 @@ export function GradingWorkspace() {
     return queue[0];
   }, [data, selectedId, queue]);
 
-  const selectSubmission = (sub: Submission) => {
-    setSelectedId(sub.id);
-    setFeedback(sub.feedback || '');
-    setAiSuggestions({});
-    if (!data) return;
+  const hydratedSubIdRef = React.useRef<string | null>(null);
+
+  const buildInitialRubricScores = (sub: Submission): Record<string, CriterionScore[]> => {
+    if (!data) return {};
     const examQuestions = data.questions.filter((q) => q.examId === sub.examId && q.type !== 'mcq');
     const initial: Record<string, CriterionScore[]> = {};
     for (const q of examQuestions) {
-      if (sub.rubricScores[q.id]) {
-        initial[q.id] = sub.rubricScores[q.id];
-      } else {
+      const existing = sub.rubricScores[q.id];
+      if (existing && existing.length > 0) {
+        initial[q.id] = existing;
+      } else if (q.rubric.length > 0) {
         initial[q.id] = q.rubric.map((r) => ({
           criterionId: r.id,
           name: r.name,
-          score: Math.round(r.maxPoints * 0.7),
+          score: 0,
           maxPoints: r.maxPoints,
           justification: '',
         }));
+      } else {
+        initial[q.id] = [
+          {
+            criterionId: 'overall',
+            name: 'Overall Score',
+            score: 0,
+            maxPoints: q.points,
+            justification: '',
+          },
+        ];
       }
     }
-    setRubricScores(initial);
+    return initial;
+  };
+
+  const selectSubmission = (sub: Submission) => {
+    hydratedSubIdRef.current = sub.id;
+    setSelectedId(sub.id);
+    setFeedback(sub.feedback || '');
+    setAiSuggestions({});
+    setRubricScores(buildInitialRubricScores(sub));
   };
 
   React.useEffect(() => {
-    if (activeSub && Object.keys(rubricScores).length === 0 && data) {
-      selectSubmission(activeSub);
+    if (!data) return;
+    if (!activeSub) {
+      if (hydratedSubIdRef.current !== null) {
+        hydratedSubIdRef.current = null;
+        setRubricScores({});
+        setFeedback('');
+        setAiSuggestions({});
+      }
+      return;
+    }
+    if (hydratedSubIdRef.current !== activeSub.id) {
+      hydratedSubIdRef.current = activeSub.id;
+      setFeedback(activeSub.feedback || '');
+      setAiSuggestions({});
+      setRubricScores(buildInitialRubricScores(activeSub));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSub?.id, data]);
@@ -118,6 +149,18 @@ export function GradingWorkspace() {
     const q = data.questions.find((item) => item.id === qId);
     if (!q) return;
     setAiBusy(qId);
+    const rubricForAi =
+      q.rubric.length > 0
+        ? q.rubric
+        : [
+            {
+              id: 'overall',
+              name: 'Overall Score',
+              weightPercent: 100,
+              maxPoints: q.points,
+              description: 'Overall accuracy, clarity, and completeness of the response.',
+            },
+          ];
     try {
       const suggestion = await apiRequest<AiSuggestion>(
         '/api/ai/grade-essay',
@@ -127,7 +170,7 @@ export function GradingWorkspace() {
             questionId: q.id,
             questionPrompt: q.prompt,
             studentAnswer: activeSub.answers[q.id] || '',
-            rubric: q.rubric,
+            rubric: rubricForAi,
             csvContext: q.csvData,
           }),
         },
@@ -163,7 +206,13 @@ export function GradingWorkspace() {
         justification: c.justification,
       })),
     }));
-    setFeedback((prev) => (prev.trim() ? `${prev}\n${sug.summaryFeedback}` : sug.summaryFeedback));
+    const trimmedFeedback = sug.summaryFeedback.trim();
+    if (trimmedFeedback) {
+      setFeedback((prev) => {
+        if (prev.includes(trimmedFeedback)) return prev;
+        return prev.trim() ? `${prev}\n${trimmedFeedback}` : trimmedFeedback;
+      });
+    }
     pushToast({ title: 'Draft Applied', message: 'Adjust any final faculty scores before releasing.', severity: 'success' });
   };
 
@@ -193,10 +242,14 @@ export function GradingWorkspace() {
   const manualQuestions = activeSub
     ? data.questions.filter((q) => q.examId === activeSub.examId && q.type !== 'mcq')
     : [];
-  const manualTotal = Object.values(rubricScores)
-    .flat()
-    .reduce((sum, c) => sum + (Number(c.score) || 0), 0);
-  const projectedTotal = activeSub ? Math.min(activeSub.maxScore, activeSub.autoScore + manualTotal) : 0;
+  const roundHalf = (val: number) => Math.round(val * 2) / 2;
+  const manualTotal = roundHalf(
+    manualQuestions.reduce((sum, q) => {
+      const qScore = (rubricScores[q.id] || []).reduce((acc, c) => acc + (Number(c.score) || 0), 0);
+      return sum + Math.min(q.points, qScore);
+    }, 0)
+  );
+  const projectedTotal = activeSub ? Math.min(activeSub.maxScore, roundHalf(activeSub.autoScore + manualTotal)) : 0;
 
   return (
     <div className="space-y-6">
@@ -217,7 +270,10 @@ export function GradingWorkspace() {
           </Button>
           <Tabs
             value={statusFilter}
-            onChange={(val) => setStatusFilter(val as 'all' | 'pending_review' | 'graded')}
+            onChange={(val) => {
+              setStatusFilter(val as 'all' | 'pending_review' | 'graded');
+              setSelectedId(null);
+            }}
             items={[
               { id: 'pending_review', label: 'Pending' },
               { id: 'graded', label: 'Graded' },

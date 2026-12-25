@@ -7,7 +7,6 @@ import {
   EyeOff,
   GraduationCap,
   KeyRound,
-  UserCheck,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { Button } from '../ui';
@@ -189,6 +188,7 @@ export function OtpVerifyForm({
   onError,
 }: OtpVerifyFormProps) {
   const [otpCode, setOtpCode] = useState('');
+  const [useRecovery, setUseRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -213,9 +213,11 @@ export function OtpVerifyForm({
       <div className="p-4 rounded-xl border border-[var(--brand-border)] bg-[var(--brand-soft)]">
         <p className="text-xs font-semibold text-[var(--ink)]">Two-Step Verification</p>
         <p className="text-xs text-[var(--muted)] mt-1 leading-relaxed">
-          Enter the 6-digit code for{' '}
+          {useRecovery
+            ? 'Enter one of your single-use recovery codes for '
+            : 'Enter the 6-digit verification or authenticator code for '}
           <span className="font-mono font-medium text-[var(--ink)]">{challenge.email}</span>.
-          {challenge.previewCode && (
+          {!useRecovery && challenge.previewCode && (
             <>
               {' '}
               Dev code:{' '}
@@ -232,19 +234,37 @@ export function OtpVerifyForm({
       </div>
 
       <div>
-        <label htmlFor={`${idPrefix}-otp`} className="block text-xs font-semibold text-[var(--ink)] mb-1.5">
-          6-digit verification code
-        </label>
+        <div className="flex items-center justify-between mb-1.5">
+          <label htmlFor={`${idPrefix}-otp`} className="block text-xs font-semibold text-[var(--ink)]">
+            {useRecovery ? 'Recovery code' : '6-digit verification code'}
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setUseRecovery((v) => !v);
+              setOtpCode('');
+            }}
+            className="text-[11px] font-medium text-[var(--brand)] hover:underline cursor-pointer"
+          >
+            {useRecovery ? 'Use 6-digit code' : 'Use recovery code'}
+          </button>
+        </div>
         <input
           id={`${idPrefix}-otp`}
           type="text"
-          inputMode="numeric"
-          maxLength={6}
+          inputMode={useRecovery ? 'text' : 'numeric'}
+          maxLength={useRecovery ? 24 : 6}
           required
           value={otpCode}
-          onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-          placeholder="000000"
-          className="field-input px-4 py-3 text-center text-2xl tracking-[0.4em] font-mono font-bold tabular-nums"
+          onChange={(e) =>
+            setOtpCode(useRecovery ? e.target.value.toUpperCase() : e.target.value.replace(/\D/g, ''))
+          }
+          placeholder={useRecovery ? 'RC-XXXX-XXXX' : '000000'}
+          className={
+            useRecovery
+              ? `${INPUT_CLASS} font-mono uppercase tracking-wider text-center`
+              : 'field-input px-4 py-3 text-center text-2xl tracking-[0.4em] font-mono font-bold tabular-nums'
+          }
         />
       </div>
 
@@ -252,7 +272,13 @@ export function OtpVerifyForm({
         <Button type="button" variant="secondary" size="lg" onClick={onBack}>
           Back
         </Button>
-        <Button type="submit" size="lg" loading={busy} disabled={otpCode.length !== 6} className="flex-1">
+        <Button
+          type="submit"
+          size="lg"
+          loading={busy}
+          disabled={useRecovery ? otpCode.trim().length < 6 : otpCode.length !== 6}
+          className="flex-1"
+        >
           {busy ? 'Verifying...' : 'Verify & Continue'}
         </Button>
       </div>
@@ -280,7 +306,6 @@ export function RegisterForm({
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
-  const [regRole, setRegRole] = useState<'student' | 'teacher'>('student');
   const [regInstId, setRegInstId] = useState(institutions[0]?.id || '');
   const [regDeptId, setRegDeptId] = useState('');
   const [regTelegram, setRegTelegram] = useState('');
@@ -305,7 +330,7 @@ export function RegisterForm({
           lastName: regLast,
           email: regEmail,
           password: regPassword,
-          role: regRole,
+          role: 'student',
           institutionId: hasInstitutions && regInstId ? regInstId : undefined,
           departmentId: hasInstitutions && regDeptId ? regDeptId : undefined,
           telegramUsername: regTelegram.trim() || undefined,
@@ -321,43 +346,13 @@ export function RegisterForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3.5">
-      {/* Visual Student / Teacher Role Cards */}
-      <div>
-        <span className="block text-xs font-semibold text-[var(--ink)] mb-1.5">I am joining as</span>
-        <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Account role">
-          {[
-            { id: 'student' as const, label: 'Student', hint: 'Take exams & view grades', icon: GraduationCap },
-            { id: 'teacher' as const, label: 'Teacher', hint: 'Host & grade exams', icon: UserCheck },
-          ].map((opt) => {
-            const Icon = opt.icon;
-            const active = regRole === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setRegRole(opt.id)}
-                className={`text-left p-3 rounded-xl border transition-all duration-150 cursor-pointer ${
-                  active
-                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] ring-1 ring-[var(--brand-border)]'
-                    : 'border-[var(--border)] bg-[var(--surface-2)]/70 hover:border-[var(--brand-border)]'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--brand)]' : 'text-[var(--muted)]'}`}
-                    aria-hidden="true"
-                  />
-                  <span className={`text-xs font-bold ${active ? 'text-[var(--brand)]' : 'text-[var(--ink)]'}`}>
-                    {opt.label}
-                  </span>
-                </div>
-                <p className="text-[10px] text-[var(--muted)] mt-1 leading-snug">{opt.hint}</p>
-              </button>
-            );
-          })}
-        </div>
+      {/* Student-only public signup notice */}
+      <div className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/60">
+        <GraduationCap className="w-4 h-4 text-[var(--brand)] shrink-0 mt-0.5" aria-hidden="true" />
+        <p className="text-[11px] text-[var(--muted)] leading-relaxed">
+          Public registration creates a <span className="font-semibold text-[var(--ink)]">Student</span> account.
+          Teacher and administrator accounts are provisioned by your institution admin.
+        </p>
       </div>
 
       {/* First + Last Name */}

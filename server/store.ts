@@ -11,14 +11,19 @@ import { createEmptyState } from './emptyState.ts';
 import { logger } from './logger.ts';
 import { isEphemeralLocation, SqliteStateRepository } from './repository.ts';
 import { createSeedState } from './seedData.ts';
+import { stripSensitiveUserFields } from './services/access.ts';
+import { constantTimeStringEqual } from './services/totp.ts';
 import type {
   AppState,
   AuditLog,
   AuthSessionEntry,
+  BackupSnapshot,
+  ExamSession,
   NotificationItem,
   RolePreferences,
   SafeUser,
   StateRepository,
+  Submission,
   UserRecord,
   UserRole,
   UserSettings,
@@ -74,6 +79,9 @@ function loadOrInit(): AppState {
   if (existing && existing.users.length > 0) {
     if (existing.globalSettings.publicRegistrationEnabled === undefined) {
       existing.globalSettings.publicRegistrationEnabled = true;
+    }
+    if (!existing.policiesByInstitution) {
+      existing.policiesByInstitution = {};
     }
     if (shouldAutoSeedDemo()) {
       markDemoResetTimestamps();
@@ -211,6 +219,56 @@ export function saveState(next: AppState = state): void {
   repository.save(next);
 }
 
+export function saveSessionHeartbeat(session: ExamSession): void {
+  if (repository.saveSessionHeartbeat) repository.saveSessionHeartbeat(session);
+  else repository.save(state);
+}
+
+export function saveSessionProgress(session: ExamSession): void {
+  if (repository.saveSessionProgress) repository.saveSessionProgress(session);
+  else repository.save(state);
+}
+
+export function saveSessionWithFlags(session: ExamSession): void {
+  if (repository.saveSessionWithFlags) repository.saveSessionWithFlags(session);
+  else repository.save(state);
+}
+
+export function saveSubmissionAtomic(
+  submission: Submission,
+  session: ExamSession | null,
+  receiptCounter: number
+): void {
+  if (repository.saveSubmissionAtomic) repository.saveSubmissionAtomic(submission, session, receiptCounter);
+  else repository.save(state);
+}
+
+export function saveBackupRecord(backup: BackupSnapshot): void {
+  if (repository.saveBackupRow) repository.saveBackupRow(backup);
+  else repository.save(state);
+}
+
+export function deleteBackupRecord(backupId: string): void {
+  if (repository.deleteBackupRow) repository.deleteBackupRow(backupId);
+  else repository.save(state);
+}
+
+export function restoreStateFromBackup(
+  fileName: string,
+  expectedChecksum?: string
+): { ok: boolean; tablesRestored?: number; integrity?: string; actualChecksum?: string; reason?: string } {
+  if (!repository.restoreFromBackupFile) {
+    return { ok: false, reason: 'Repository does not support SQLite archive restore.' };
+  }
+  const result = repository.restoreFromBackupFile(fileName, expectedChecksum);
+  if (!result.ok) return result;
+  const reloaded = repository.load();
+  if (reloaded) {
+    state = reloaded;
+  }
+  return result;
+}
+
 export function getDefaultUserSettings(user: Pick<UserRecord, 'id' | 'role' | 'telegramUsername' | 'avatarUrl'>): UserSettings {
   const rolePreferences: RolePreferences =
     user.role === 'student'
@@ -280,8 +338,7 @@ export function updateUserSettings(
 }
 
 export function stripPassword(user: UserRecord): SafeUser {
-  const { passwordHash: _ignored, ...safe } = user;
-  return safe;
+  return stripSensitiveUserFields(user);
 }
 
 export function validatePasswordPolicy(password: string): { ok: true } | { ok: false; message: string } {
@@ -317,7 +374,8 @@ export function appendAuditLog(entry: Omit<AuditLog, 'id' | 'createdAt'>): Audit
   if (state.auditLogs.length > 300) {
     state.auditLogs.length = 300;
   }
-  saveState();
+  if (repository.saveAuditLogRow) repository.saveAuditLogRow(log, 300);
+  else saveState();
   return log;
 }
 
@@ -332,7 +390,8 @@ export function appendNotification(entry: Omit<NotificationItem, 'id' | 'created
   if (state.notifications.length > 150) {
     state.notifications.length = 150;
   }
-  saveState();
+  if (repository.saveNotificationRow) repository.saveNotificationRow(notif, 150);
+  else saveState();
   return notif;
 }
 
@@ -526,7 +585,7 @@ export function verifySuperAdminOtp(challengeId: string, submittedCode: string):
     pendingOtps.delete(challengeId);
     return null;
   }
-  if (record.code !== submittedCode.trim()) return null;
+  if (!constantTimeStringEqual(record.code, submittedCode.trim())) return null;
   pendingOtps.delete(challengeId);
   return record.userId;
 }

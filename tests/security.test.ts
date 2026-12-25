@@ -338,8 +338,8 @@ describe('Phase 1 Security Hardening Regression Tests', () => {
     expect(statusOpen.body.institutions).toHaveLength(1);
     expect(statusOpen.body.departments).toHaveLength(1);
 
-    // Register a Teacher choosing institution + department
-    const regTeacher = await request(app).post('/api/auth/register').send({
+    // Public teacher self-registration is blocked; admins provision teacher accounts
+    const blockedTeacher = await request(app).post('/api/auth/register').send({
       firstName: 'Nadia',
       lastName: 'Chen',
       email: 'nadia@harbor.edu',
@@ -348,10 +348,23 @@ describe('Phase 1 Security Hardening Regression Tests', () => {
       institutionId: instId,
       departmentId: deptId,
     });
-    expect(regTeacher.status).toBe(201);
-    expect(regTeacher.body.user.role).toBe('teacher');
-    expect(regTeacher.body.user.institutionId).toBe(instId);
-    expect(regTeacher.body.user.departmentId).toBe(deptId);
+    expect(blockedTeacher.status).toBe(403);
+    expect(blockedTeacher.body.error.code).toBe('ROLE_NOT_ALLOWED');
+
+    // Student self-registration records institution + department
+    const regStudent = await request(app).post('/api/auth/register').send({
+      firstName: 'Nadia',
+      lastName: 'Chen',
+      email: 'nadia@harbor.edu',
+      password: 'Password123',
+      role: 'student',
+      institutionId: instId,
+      departmentId: deptId,
+    });
+    expect(regStudent.status).toBe(201);
+    expect(regStudent.body.user.role).toBe('student');
+    expect(regStudent.body.user.institutionId).toBe(instId);
+    expect(regStudent.body.user.departmentId).toBe(deptId);
 
     // Admin disables public registration
     const disableRes = await request(app)
@@ -412,7 +425,7 @@ describe('Phase 1 Security Hardening Regression Tests', () => {
       password: 'Password123',
     });
 
-    for (const forbiddenRole of ['admin', 'super_admin']) {
+    for (const forbiddenRole of ['teacher', 'admin', 'super_admin']) {
       const res = await request(app).post('/api/auth/register').send({
         firstName: 'Esc',
         lastName: 'User',
@@ -420,7 +433,8 @@ describe('Phase 1 Security Hardening Regression Tests', () => {
         password: 'Password123',
         role: forbiddenRole,
       });
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('ROLE_NOT_ALLOWED');
     }
   });
 
@@ -433,14 +447,24 @@ describe('Phase 1 Security Hardening Regression Tests', () => {
     });
     const superToken = setup.body.token as string;
 
-    const teacherReg = await request(app).post('/api/auth/register').send({
-      firstName: 'Prof',
-      lastName: 'Lee',
+    const teacherCreate = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        firstName: 'Prof',
+        lastName: 'Lee',
+        email: 'lee@univ.edu',
+        password: 'Password123',
+        role: 'teacher',
+        mustChangePassword: false,
+      });
+    expect(teacherCreate.status).toBe(201);
+    const teacherLogin = await request(app).post('/api/auth/login').send({
       email: 'lee@univ.edu',
       password: 'Password123',
-      role: 'teacher',
     });
-    const teacherToken = teacherReg.body.token as string;
+    expect(teacherLogin.status).toBe(200);
+    const teacherToken = teacherLogin.body.token as string;
 
     const studentReg = await request(app).post('/api/auth/register').send({
       firstName: 'Sam',
@@ -556,8 +580,14 @@ describe('Phase 1 Security Hardening Regression Tests', () => {
       .set('Authorization', `Bearer ${superToken}`)
       .send({ status: 'approved' });
     expect(approveRes.status).toBe(200);
-    const tempCode = approveRes.body.request.tempCode as string;
+    expect(approveRes.body.request.tempCode).toBeNull();
+    const tempCode = approveRes.body.issuedCode as string;
     expect(tempCode).toMatch(/^TMP-/);
+
+    const stateAfterApprove = await request(app)
+      .get('/api/state')
+      .set('Authorization', `Bearer ${superToken}`);
+    expect(JSON.stringify(stateAfterApprove.body)).not.toContain(tempCode);
 
     const redeemRes = await request(app).post('/api/auth/redeem-reset-code').send({
       email: 'sam@univ.edu',

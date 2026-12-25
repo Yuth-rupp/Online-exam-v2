@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  Copy,
   Eye,
+  KeyRound,
   Lock,
   Moon,
+  RefreshCw,
   Save,
   Shield,
+  ShieldCheck,
   Sliders,
   Sun,
   Trash2,
@@ -68,6 +72,12 @@ export function AccountSettingsPanel() {
   const [busyProfile, setBusyProfile] = useState(false);
   const [busyPrefs, setBusyPrefs] = useState(false);
   const [busyPass, setBusyPass] = useState(false);
+
+  // Super Admin TOTP 2FA state
+  const [totpSetupData, setTotpSetupData] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpRecoveryCodes, setTotpRecoveryCodes] = useState<string[] | null>(null);
+  const [busyTotp, setBusyTotp] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -208,6 +218,127 @@ export function AccountSettingsPanel() {
       });
     } finally {
       setBusyPass(false);
+    }
+  };
+
+  const handleTotpSetup = async () => {
+    setBusyTotp(true);
+    try {
+      const res = await apiRequest<{ secret: string; otpauthUri: string }>(
+        '/api/auth/totp/setup',
+        { method: 'POST' },
+        token
+      );
+      setTotpSetupData(res);
+      setTotpRecoveryCodes(null);
+      setTotpCode('');
+      pushToast({
+        title: 'Authenticator Ready',
+        message: 'Add the setup key to your authenticator app, then enter the 6-digit code to enable.',
+        severity: 'info',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Setup Failed',
+        message: err instanceof Error ? err.message : 'Unable to initialize authenticator setup.',
+        severity: 'critical',
+      });
+    } finally {
+      setBusyTotp(false);
+    }
+  };
+
+  const handleTotpEnable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyTotp(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; recoveryCodes: string[] }>(
+        '/api/auth/totp/enable',
+        { method: 'POST', body: JSON.stringify({ code: totpCode.trim() }) },
+        token
+      );
+      setTotpSetupData(null);
+      setTotpCode('');
+      setTotpRecoveryCodes(res.recoveryCodes);
+      await refreshState();
+      pushToast({
+        title: '2FA Enabled',
+        message: 'Save your single-use recovery codes somewhere safe.',
+        severity: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Verification Failed',
+        message: err instanceof Error ? err.message : 'Enter a valid 6-digit authenticator code.',
+        severity: 'critical',
+      });
+    } finally {
+      setBusyTotp(false);
+    }
+  };
+
+  const handleTotpDisable = async () => {
+    if (!totpCode.trim()) {
+      pushToast({
+        title: 'Code Required',
+        message: 'Enter a current authenticator code or recovery code to disable 2FA.',
+        severity: 'warning',
+      });
+      return;
+    }
+    setBusyTotp(true);
+    try {
+      await apiRequest(
+        '/api/auth/totp/disable',
+        { method: 'POST', body: JSON.stringify({ code: totpCode.trim() }) },
+        token
+      );
+      setTotpCode('');
+      setTotpRecoveryCodes(null);
+      await refreshState();
+      pushToast({ title: '2FA Disabled', message: 'Authenticator app sign-in was turned off.', severity: 'info' });
+    } catch (err) {
+      pushToast({
+        title: 'Disable Failed',
+        message: err instanceof Error ? err.message : 'Code did not match.',
+        severity: 'critical',
+      });
+    } finally {
+      setBusyTotp(false);
+    }
+  };
+
+  const handleRotateRecoveryCodes = async () => {
+    if (!totpCode.trim()) {
+      pushToast({
+        title: 'Authenticator Code Required',
+        message: 'Enter your current 6-digit authenticator code to rotate recovery codes.',
+        severity: 'warning',
+      });
+      return;
+    }
+    setBusyTotp(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; recoveryCodes: string[] }>(
+        '/api/auth/totp/recovery-codes',
+        { method: 'POST', body: JSON.stringify({ code: totpCode.trim() }) },
+        token
+      );
+      setTotpCode('');
+      setTotpRecoveryCodes(res.recoveryCodes);
+      pushToast({
+        title: 'Recovery Codes Rotated',
+        message: 'Previous recovery codes are no longer valid. Save the new set.',
+        severity: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Rotation Failed',
+        message: err instanceof Error ? err.message : 'Invalid authenticator code.',
+        severity: 'critical',
+      });
+    } finally {
+      setBusyTotp(false);
     }
   };
 
@@ -491,7 +622,7 @@ export function AccountSettingsPanel() {
                     <div key={exam.id} className="py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-[var(--ink)] truncate">{exam.title}</p>
-                        <p className="text-[11px] font-mono text-[var(--muted)]">{exam.accessCode}</p>
+                        <p className="text-[11px] font-mono text-[var(--muted)]">{exam.durationMinutes} min · {exam.status}</p>
                       </div>
                       <Button variant="secondary" size="sm" onClick={() => void handleUnhideExam(exam.id)}>
                         Restore
@@ -507,33 +638,177 @@ export function AccountSettingsPanel() {
 
       {/* Security Tab */}
       {activeTab === 'security' && (
-        <form onSubmit={handlePassword} className="soft-card p-6 space-y-4">
-          <div>
-            <h2 className="text-sm font-bold font-display text-[var(--ink)]">Change Password</h2>
-            <p className="text-xs text-[var(--muted)] mt-0.5">
-              Updating your password signs out other active browser sessions automatically.
-            </p>
-          </div>
-          <div>
-            <label htmlFor="settings-new-pwd" className="block text-xs font-semibold text-[var(--ink)] mb-1.5">
-              New password (8+ characters with letters &amp; numbers)
-            </label>
-            <input
-              id="settings-new-pwd"
-              type="password"
-              minLength={8}
-              required
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Enter new password"
-              className={INPUT_CLASS}
-            />
-          </div>
-          <Button type="submit" loading={busyPass}>
-            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-            {busyPass ? 'Updating...' : 'Update Password'}
-          </Button>
-        </form>
+        <div className="space-y-5">
+          <form onSubmit={handlePassword} className="soft-card p-6 space-y-4">
+            <div>
+              <h2 className="text-sm font-bold font-display text-[var(--ink)]">Change Password</h2>
+              <p className="text-xs text-[var(--muted)] mt-0.5">
+                Updating your password signs out other active browser sessions automatically.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="settings-new-pwd" className="block text-xs font-semibold text-[var(--ink)] mb-1.5">
+                New password (8+ characters with letters &amp; numbers)
+              </label>
+              <input
+                id="settings-new-pwd"
+                type="password"
+                minLength={8}
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+                className={INPUT_CLASS}
+              />
+            </div>
+            <Button type="submit" loading={busyPass}>
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              {busyPass ? 'Updating...' : 'Update Password'}
+            </Button>
+          </form>
+
+          {user.role === 'super_admin' && (
+            <div className="soft-card p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold font-display text-[var(--ink)] flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[var(--brand)]" aria-hidden="true" />
+                    Authenticator App (TOTP) 2FA
+                  </h2>
+                  <p className="text-xs text-[var(--muted)] mt-0.5">
+                    Protect this Super Admin account with an authenticator app and single-use recovery codes.
+                  </p>
+                </div>
+                <span
+                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                    user.totpEnabled
+                      ? 'bg-[#10B981]/12 text-[#047857] dark:text-[#34D399]'
+                      : 'bg-[#F59E0B]/15 text-[#B45309] dark:text-[#FBBF24]'
+                  }`}
+                >
+                  {user.totpEnabled ? 'Enabled' : 'Not Enrolled'}
+                </span>
+              </div>
+
+              {totpRecoveryCodes && (
+                <div className="p-4 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[var(--ink)]">
+                      Save your single-use recovery codes (shown once)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(totpRecoveryCodes.join('\n'));
+                        pushToast({ title: 'Copied', message: 'Recovery codes copied to clipboard.', severity: 'info' });
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                      Copy all
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {totpRecoveryCodes.map((code) => (
+                      <code
+                        key={code}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-xs font-mono font-semibold text-[var(--ink)] text-center"
+                      >
+                        {code}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!user.totpEnabled ? (
+                totpSetupData ? (
+                  <form onSubmit={handleTotpEnable} className="space-y-3 pt-2 border-t border-[var(--border)]">
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-semibold text-[var(--ink)]">
+                        1. Add this setup key to your authenticator app:
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 px-3 py-2 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] text-xs font-mono font-bold text-[var(--ink)] break-all">
+                          {totpSetupData.secret}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(totpSetupData.secret);
+                            pushToast({ title: 'Key Copied', message: 'Paste it into your authenticator app.', severity: 'info' });
+                          }}
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[var(--border)] hover:bg-[var(--surface-2)] cursor-pointer shrink-0"
+                          aria-label="Copy setup key"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                      <p className="text-[11px] font-mono text-[var(--muted)] break-all">
+                        {totpSetupData.otpauthUri}
+                      </p>
+                    </div>
+                    <div>
+                      <label htmlFor="totp-verify-code" className="block text-xs font-semibold text-[var(--ink)] mb-1.5">
+                        2. Enter the 6-digit code to activate
+                      </label>
+                      <input
+                        id="totp-verify-code"
+                        value={totpCode}
+                        onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="000000"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        className={`${INPUT_CLASS} font-mono tracking-widest max-w-[200px]`}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button type="submit" loading={busyTotp} disabled={totpCode.length !== 6}>
+                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        Enable 2FA
+                      </Button>
+                      <Button variant="secondary" type="button" onClick={() => setTotpSetupData(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div>
+                    <Button type="button" variant="secondary" loading={busyTotp} onClick={() => void handleTotpSetup()}>
+                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                      Set Up Authenticator App
+                    </Button>
+                  </div>
+                )
+              ) : (
+                <div className="space-y-3 pt-2 border-t border-[var(--border)]">
+                  <div>
+                    <label htmlFor="totp-manage-code" className="block text-xs font-semibold text-[var(--ink)] mb-1.5">
+                      Enter a 6-digit authenticator code (or recovery code to disable)
+                    </label>
+                    <input
+                      id="totp-manage-code"
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value)}
+                      placeholder="123456 or RC-XXXX-XXXX"
+                      className={`${INPUT_CLASS} font-mono max-w-[260px]`}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" variant="secondary" loading={busyTotp} onClick={() => void handleRotateRecoveryCodes()}>
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Rotate Recovery Codes
+                    </Button>
+                    <Button type="button" variant="danger" loading={busyTotp} onClick={() => void handleTotpDisable()}>
+                      Disable 2FA
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

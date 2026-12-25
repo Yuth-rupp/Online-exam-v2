@@ -8,10 +8,20 @@ import { requireAuth, type AuthedRequest } from '../middleware/auth.ts';
 import { canSendRealEmail } from '../middleware/demoGuard.ts';
 import { sendError } from '../middleware/errors.ts';
 import { demoSwitchLimiter, loginLimiter, registerLimiter, writeLimiter } from '../middleware/rateLimit.ts';
+import { requireRole } from '../middleware/rbac.ts';
 import { validateBody } from '../middleware/validate.ts';
 import { broadcastEvent } from '../realtime.ts';
+import { sanitizeResetRequestForState } from '../services/access.ts';
 import { buildPublicState, emitAudit, emitNotification } from '../services/events.ts';
 import { checkLoginLockout, clearLoginFailures, recordLoginFailure } from '../services/lockout.ts';
+import {
+  buildOtpAuthUri,
+  consumeRecoveryCode,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  verifyHashedOneTimeCode,
+  verifyTotpCode,
+} from '../services/totp.ts';
 import {
   ensureDemoSeededIfEnabled,
   getDemoResetSchedule,
@@ -37,6 +47,37 @@ export const authRouter = Router();
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10);
 
 const DEMO_ROLE_ORDER: readonly UserRole[] = ['student', 'teacher', 'admin', 'super_admin'];
+
+// Short-lived TOTP/recovery challenge store for super_admin users with authenticator 2FA enabled
+const pendingTotpChallenges = new Map<string, { userId: string; expiresAt: number; attempts: number }>();
+
+function issueTotpChallenge(userId: string): string {
+  const challengeId = crypto.randomUUID();
+  pendingTotpChallenges.set(challengeId, {
+    userId,
+    expiresAt: Date.now() + 10 * 60_000,
+    attempts: 0,
+  });
+  return challengeId;
+}
+
+function consumeTotpChallenge(challengeId: string): { userId: string; record: { userId: string; expiresAt: number; attempts: number } } | null {
+  const record = pendingTotpChallenges.get(challengeId);
+  if (!record || Date.now() > record.expiresAt) {
+    pendingTotpChallenges.delete(challengeId);
+    return null;
+  }
+  record.attempts += 1;
+  if (record.attempts > 5) {
+    pendingTotpChallenges.delete(challengeId);
+    return null;
+  }
+  return { userId: record.userId, record };
+}
+
+function shouldExposeDevOtp(): boolean {
+  return process.env.DEV_SHOW_OTP === 'true' && !isProduction();
+}
 
 /** Public status check so the frontend knows setup, registration, and opt-in demo availability. */
 authRouter.get('/status', (_req, res) => {
@@ -100,12 +141,7 @@ authRouter.post('/demo-switch', demoSwitchLimiter, validateBody(demoSwitchSchema
     (u) => u.isDemoAccount && u.role === req.body.role && u.status === 'active'
   );
   if (!user) {
-    sendError(
-      res,
-      404,
-      'DEMO_DISABLED',
-      'No demo account is available for this role.'
-    );
+    sendError(res, 404, 'DEMO_DISABLED', 'No demo account is available for this role.');
     return;
   }
   user.lastLoginAt = new Date().toISOString();
@@ -216,6 +252,9 @@ authRouter.post('/setup', registerLimiter, validateBody(setupSchema), (req, res)
     isDemoAccount: false,
     telegramUsername: req.body.telegramUsername || '',
     avatarKey: 'super_admin',
+    totpSecret: null,
+    totpEnabled: false,
+    totpRecoveryCodeHashes: [],
     lastLoginAt: now,
     createdAt: now,
   };
@@ -232,15 +271,16 @@ authRouter.post('/setup', registerLimiter, validateBody(setupSchema), (req, res)
     { institutionId: institutionId || null, departmentId },
     req.ip
   );
-  broadcastEvent('STATE_INVALIDATED', { scope: 'users' });
+  broadcastEvent('STATE_INVALIDATED', { scope: 'users' }, { targetRoles: ['super_admin'] });
   res.status(201).json({ token, expiresAt, user: stripPassword(user), ...buildPublicState(user) });
 });
 
-const loginSchema = z.object({
-  email: z.string().trim().email('Enter a valid institutional email address.').max(120),
-  password: z.string().min(1, 'Password is required.').max(128),
-  requireOtp: z.boolean().optional(),
-});
+const loginSchema = z
+  .object({
+    email: z.string().trim().email('Enter a valid institutional email address.').max(120),
+    password: z.string().min(1, 'Password is required.').max(128),
+  })
+  .strip();
 
 authRouter.post('/login', loginLimiter, validateBody(loginSchema), (req, res) => {
   const email = req.body.email.toLowerCase();
@@ -261,7 +301,6 @@ authRouter.post('/login', loginLimiter, validateBody(loginSchema), (req, res) =>
 
   const state = getState();
   const user = state.users.find((u) => u.email.toLowerCase() === email);
-  // Constant-time-style check: always run bcrypt.compareSync even when account does not exist
   const passwordOk = bcrypt.compareSync(password, user ? user.passwordHash : DUMMY_PASSWORD_HASH);
   if (!user || !passwordOk) {
     const outcome = recordLoginFailure(email, clientIp);
@@ -283,27 +322,37 @@ authRouter.post('/login', loginLimiter, validateBody(loginSchema), (req, res) =>
 
   clearLoginFailures(email, clientIp);
 
-  if (user.role === 'super_admin' && req.body.requireOtp !== false) {
+  // Super Admin ALWAYS requires a second factor — never bypassable by client request fields.
+  if (user.role === 'super_admin') {
+    if (user.totpEnabled && user.totpSecret) {
+      const challengeId = issueTotpChallenge(user.id);
+      res.json({
+        requiresOtp: true,
+        otpMethod: 'totp',
+        challengeId,
+        email: user.email,
+      });
+      return;
+    }
+
     const challenge = issueSuperAdminOtp(user.id);
-    const emailAllowed = canSendRealEmail(user);
-    if (!isProduction() || !emailAllowed) {
-      logger.info('super_admin_otp_issued', {
+    const showDevOtp = shouldExposeDevOtp();
+    if (showDevOtp) {
+      logger.info('super_admin_otp_issued_dev', {
         email: user.email,
         challengeId: challenge.challengeId,
-        emailSuppressed: !emailAllowed,
-        note: !emailAllowed
-          ? 'Demo accounts never send real email; OTP surfaced in preview response.'
-          : 'SMTP not configured; OTP returned in non-production preview response.',
       });
     }
     res.json({
       requiresOtp: true,
+      otpMethod: 'otp',
       challengeId: challenge.challengeId,
-      ...(!isProduction() || !emailAllowed ? { previewCode: challenge.previewCode } : {}),
+      ...(showDevOtp ? { previewCode: challenge.previewCode } : {}),
       email: user.email,
     });
     return;
   }
+
   user.lastLoginAt = new Date().toISOString();
   saveState();
   const { token, expiresAt } = issueToken(user.id);
@@ -318,18 +367,80 @@ authRouter.post('/login', loginLimiter, validateBody(loginSchema), (req, res) =>
 
 const verifyOtpSchema = z.object({
   challengeId: z.string().min(1).max(120),
-  code: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit verification code.'),
+  code: z.string().trim().min(6).max(32),
 });
 
 authRouter.post('/verify-otp', loginLimiter, validateBody(verifyOtpSchema), (req, res) => {
-  const userId = verifySuperAdminOtp(req.body.challengeId, req.body.code);
+  const challengeId = req.body.challengeId;
+  const submitted = String(req.body.code || '').trim();
+  const state = getState();
+
+  // Check TOTP / recovery-code challenge first
+  if (pendingTotpChallenges.has(challengeId)) {
+    const entry = consumeTotpChallenge(challengeId);
+    if (!entry) {
+      sendError(res, 401, 'INVALID_OTP', 'Verification challenge expired or locked. Sign in again.');
+      return;
+    }
+    const user = state.users.find((u) => u.id === entry.userId);
+    if (!user || user.status === 'suspended') {
+      pendingTotpChallenges.delete(challengeId);
+      sendError(res, 403, 'ACCOUNT_SUSPENDED', 'Account is suspended or unavailable.');
+      return;
+    }
+
+    let method: 'totp' | 'recovery_code' | null = null;
+    if (/^\d{6}$/.test(submitted) && user.totpSecret && verifyTotpCode(user.totpSecret, submitted)) {
+      method = 'totp';
+    } else {
+      const recovery = consumeRecoveryCode(user.totpRecoveryCodeHashes, submitted);
+      if (recovery.valid) {
+        user.totpRecoveryCodeHashes = recovery.remainingHashes;
+        method = 'recovery_code';
+      }
+    }
+
+    if (!method) {
+      sendError(res, 401, 'INVALID_OTP', 'Invalid authenticator or recovery code.');
+      return;
+    }
+
+    pendingTotpChallenges.delete(challengeId);
+    user.lastLoginAt = new Date().toISOString();
+    saveState();
+    const { token, expiresAt } = issueToken(user.id);
+    emitAudit(
+      user,
+      method === 'recovery_code' ? 'SUPER_ADMIN_RECOVERY_CODE_USED' : 'SUPER_ADMIN_TOTP_VERIFIED',
+      'User',
+      user.id,
+      method === 'recovery_code'
+        ? `${user.fullName} signed in using a single-use recovery code.`
+        : `${user.fullName} completed authenticator TOTP verification.`,
+      { remainingRecoveryCodes: user.totpRecoveryCodeHashes?.length ?? 0 },
+      req.ip
+    );
+    res.json({ token, expiresAt, user: stripPassword(user), ...buildPublicState(user) });
+    return;
+  }
+
+  // Fallback 6-digit OTP challenge (for Super Admins who have not yet enrolled TOTP)
+  if (!/^\d{6}$/.test(submitted)) {
+    sendError(res, 401, 'INVALID_OTP', 'Enter a 6-digit verification code.');
+    return;
+  }
+  const userId = verifySuperAdminOtp(challengeId, submitted);
   if (!userId) {
     sendError(res, 401, 'INVALID_OTP', 'Invalid or expired 6-digit verification code.');
     return;
   }
-  const user = getState().users.find((u) => u.id === userId);
+  const user = state.users.find((u) => u.id === userId);
   if (!user) {
     sendError(res, 404, 'USER_NOT_FOUND', 'User not found.');
+    return;
+  }
+  if (user.status === 'suspended') {
+    sendError(res, 403, 'ACCOUNT_SUSPENDED', 'Account is suspended. Contact your institution admin.');
     return;
   }
   user.lastLoginAt = new Date().toISOString();
@@ -347,12 +458,130 @@ authRouter.post('/verify-otp', loginLimiter, validateBody(verifyOtpSchema), (req
   res.json({ token, expiresAt, user: stripPassword(user), ...buildPublicState(user) });
 });
 
+// TOTP enrollment & recovery code management (Super Admin)
+authRouter.post(
+  '/totp/setup',
+  writeLimiter,
+  requireAuth,
+  requireRole('super_admin'),
+  (req: AuthedRequest, res) => {
+    const secret = generateTotpSecret();
+    req.user!.totpSecret = secret;
+    req.user!.totpEnabled = false;
+    saveState();
+    const otpauthUri = buildOtpAuthUri({
+      secret,
+      accountName: req.user!.email,
+      issuer: getState().globalSettings.platformName || 'ExamShield Pro',
+    });
+    res.json({ secret, otpauthUri });
+  }
+);
+
+const totpEnableSchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.'),
+});
+
+authRouter.post(
+  '/totp/enable',
+  writeLimiter,
+  requireAuth,
+  requireRole('super_admin'),
+  validateBody(totpEnableSchema),
+  (req: AuthedRequest, res) => {
+    const user = req.user!;
+    if (!user.totpSecret) {
+      sendError(res, 400, 'TOTP_NOT_INITIALIZED', 'Start authenticator setup before verifying a code.');
+      return;
+    }
+    if (!verifyTotpCode(user.totpSecret, req.body.code)) {
+      sendError(res, 401, 'INVALID_TOTP', 'That 6-digit authenticator code did not match.');
+      return;
+    }
+    const { plain, hashes } = generateRecoveryCodes(8);
+    user.totpEnabled = true;
+    user.totpRecoveryCodeHashes = hashes;
+    saveState();
+    emitAudit(
+      user,
+      'TOTP_ENABLED',
+      'User',
+      user.id,
+      `${user.fullName} enabled authenticator TOTP 2FA and generated recovery codes.`,
+      { recoveryCodeCount: hashes.length },
+      req.ip
+    );
+    res.json({
+      ok: true,
+      totpEnabled: true,
+      recoveryCodes: plain,
+      user: stripPassword(user),
+    });
+  }
+);
+
+const totpDisableSchema = z.object({
+  code: z.string().trim().min(6).max(32),
+});
+
+authRouter.post(
+  '/totp/disable',
+  writeLimiter,
+  requireAuth,
+  requireRole('super_admin'),
+  validateBody(totpDisableSchema),
+  (req: AuthedRequest, res) => {
+    const user = req.user!;
+    if (!user.totpEnabled || !user.totpSecret) {
+      sendError(res, 400, 'TOTP_NOT_ENABLED', 'Authenticator 2FA is not enabled.');
+      return;
+    }
+    const submitted = req.body.code.trim();
+    const okTotp = /^\d{6}$/.test(submitted) && verifyTotpCode(user.totpSecret, submitted);
+    const okRecovery = !okTotp && consumeRecoveryCode(user.totpRecoveryCodeHashes, submitted).valid;
+    if (!okTotp && !okRecovery) {
+      sendError(res, 401, 'INVALID_TOTP', 'Provide a valid authenticator code or recovery code.');
+      return;
+    }
+    user.totpEnabled = false;
+    user.totpSecret = null;
+    user.totpRecoveryCodeHashes = [];
+    saveState();
+    emitAudit(user, 'TOTP_DISABLED', 'User', user.id, `${user.fullName} disabled authenticator TOTP 2FA.`, {}, req.ip);
+    res.json({ ok: true, totpEnabled: false, user: stripPassword(user) });
+  }
+);
+
+authRouter.post(
+  '/totp/recovery-codes',
+  writeLimiter,
+  requireAuth,
+  requireRole('super_admin'),
+  validateBody(totpEnableSchema),
+  (req: AuthedRequest, res) => {
+    const user = req.user!;
+    if (!user.totpEnabled || !user.totpSecret) {
+      sendError(res, 400, 'TOTP_NOT_ENABLED', 'Enable authenticator 2FA first.');
+      return;
+    }
+    if (!verifyTotpCode(user.totpSecret, req.body.code)) {
+      sendError(res, 401, 'INVALID_TOTP', 'Invalid authenticator code.');
+      return;
+    }
+    const { plain, hashes } = generateRecoveryCodes(8);
+    user.totpRecoveryCodeHashes = hashes;
+    saveState();
+    emitAudit(user, 'TOTP_RECOVERY_CODES_ROTATED', 'User', user.id, `${user.fullName} regenerated recovery codes.`, {}, req.ip);
+    res.json({ ok: true, recoveryCodes: plain });
+  }
+);
+
 const registerSchema = z.object({
   firstName: z.string().trim().min(1, 'First name is required.').max(60),
   lastName: z.string().trim().min(1, 'Last name is required.').max(60),
   email: z.string().trim().email('Enter a valid email address.').max(120),
   password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
-  role: z.enum(['student', 'teacher']).optional(),
+  role: z.enum(['student', 'teacher', 'admin', 'super_admin']).optional(),
   institutionId: z.string().max(80).optional(),
   departmentId: z.string().max(80).optional(),
   telegramUsername: z.string().trim().max(60).optional(),
@@ -369,6 +598,19 @@ authRouter.post('/register', registerLimiter, validateBody(registerSchema), (req
     );
     return;
   }
+
+  // Public self-registration creates STUDENT accounts only.
+  // Teachers, admins, and super admins must be provisioned by an authorized administrator.
+  if (req.body.role && req.body.role !== 'student') {
+    sendError(
+      res,
+      403,
+      'ROLE_NOT_ALLOWED',
+      'Public signup is for students only. Teacher accounts are created by an institution administrator.'
+    );
+    return;
+  }
+
   const policy = validatePasswordPolicy(req.body.password);
   if (!policy.ok) {
     sendError(res, 400, 'WEAK_PASSWORD', policy.message);
@@ -379,22 +621,40 @@ authRouter.post('/register', registerLimiter, validateBody(registerSchema), (req
     sendError(res, 409, 'EMAIL_EXISTS', 'An account with this email already exists.');
     return;
   }
-  const role: UserRole = req.body.role || 'student';
-  const requestedInstitution = req.body.institutionId
-    ? state.institutions.find((i) => i.id === req.body.institutionId) || null
-    : null;
-  const dept = req.body.departmentId
-    ? state.departments.find(
-        (d) =>
-          d.id === req.body.departmentId &&
-          (!requestedInstitution || d.institutionId === requestedInstitution.id)
-      ) || null
-    : null;
-  const institutionId = dept?.institutionId || requestedInstitution?.id || state.institutions[0]?.id || '';
+
+  // Validate supplied institutionId and departmentId strictly against active records
+  let resolvedInstitutionId = '';
+  let resolvedDepartmentId: string | null = null;
+
+  if (req.body.institutionId) {
+    const inst = state.institutions.find((i) => i.id === req.body.institutionId && i.isActive);
+    if (!inst) {
+      sendError(res, 400, 'INVALID_INSTITUTION', 'Selected institution is invalid or inactive.');
+      return;
+    }
+    resolvedInstitutionId = inst.id;
+  } else if (state.institutions.length === 1 && state.institutions[0].isActive) {
+    resolvedInstitutionId = state.institutions[0].id;
+  }
+
+  if (req.body.departmentId) {
+    const dept = state.departments.find((d) => d.id === req.body.departmentId && d.isActive);
+    if (!dept) {
+      sendError(res, 400, 'INVALID_DEPARTMENT', 'Selected department is invalid or inactive.');
+      return;
+    }
+    if (resolvedInstitutionId && dept.institutionId !== resolvedInstitutionId) {
+      sendError(res, 400, 'DEPARTMENT_MISMATCH', 'Selected department does not belong to that institution.');
+      return;
+    }
+    resolvedInstitutionId = dept.institutionId || resolvedInstitutionId;
+    resolvedDepartmentId = dept.id;
+  }
+
+  const role: UserRole = 'student';
   const institutionalId = nextInstitutionalId(role);
-  const avatarKey: UserRecord['avatarKey'] = role;
   const user: UserRecord = {
-    id: newId(`usr-${role}`),
+    id: newId('usr-student'),
     firstName: req.body.firstName,
     lastName: req.body.lastName,
     fullName: `${req.body.firstName} ${req.body.lastName}`,
@@ -402,14 +662,17 @@ authRouter.post('/register', registerLimiter, validateBody(registerSchema), (req
     passwordHash: bcrypt.hashSync(req.body.password, 10),
     role,
     institutionalId,
-    institutionId,
-    departmentId: dept?.id || null,
-    assignedDepartmentIds: dept ? [dept.id] : [],
+    institutionId: resolvedInstitutionId,
+    departmentId: resolvedDepartmentId,
+    assignedDepartmentIds: resolvedDepartmentId ? [resolvedDepartmentId] : [],
     status: 'active',
     mustChangePassword: false,
     isDemoAccount: false,
     telegramUsername: req.body.telegramUsername || '',
-    avatarKey,
+    avatarKey: 'student',
+    totpSecret: null,
+    totpEnabled: false,
+    totpRecoveryCodeHashes: [],
     lastLoginAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   };
@@ -421,17 +684,28 @@ authRouter.post('/register', registerLimiter, validateBody(registerSchema), (req
     'USER_REGISTERED',
     'User',
     user.id,
-    `New ${role.replace('_', ' ')} registered: ${user.fullName} (${institutionalId}).`,
+    `New student registered: ${user.fullName} (${institutionalId}).`,
     { departmentId: user.departmentId },
-    req.ip
+    req.ip,
+    { institutionId: user.institutionId || null, departmentId: user.departmentId }
   );
   emitNotification({
     targetRole: 'admin',
-    title: 'New Account Registered',
-    message: `${user.fullName} (${institutionalId}) joined as ${role.replace('_', ' ')}.`,
+    institutionId: user.institutionId || null,
+    departmentId: user.departmentId,
+    title: 'New Student Registered',
+    message: `${user.fullName} (${institutionalId}) joined as student.`,
     severity: 'info',
   });
-  broadcastEvent('STATE_INVALIDATED', { scope: 'users' });
+  broadcastEvent(
+    'STATE_INVALIDATED',
+    { scope: 'users' },
+    {
+      targetRoles: ['admin', 'super_admin'],
+      targetInstitutionId: user.institutionId || null,
+      targetDepartmentId: user.departmentId,
+    }
+  );
   res.status(201).json({ token, expiresAt, user: stripPassword(user), ...buildPublicState(user) });
 });
 
@@ -448,7 +722,6 @@ authRouter.post('/change-password', writeLimiter, requireAuth, validateBody(chan
   req.user!.passwordHash = bcrypt.hashSync(req.body.newPassword, 10);
   req.user!.mustChangePassword = false;
   saveState();
-  // Revoke all other active sessions on password change
   const revokedCount = revokeOtherTokensForUser(req.user!.id, req.token);
   emitAudit(
     req.user!,
@@ -495,6 +768,9 @@ authRouter.post('/request-admin-reset', loginLimiter, validateBody(resetRequestS
     reason,
     status: 'pending' as const,
     tempCode: null,
+    tempCodeHash: null,
+    tempCodeExpiresAt: null,
+    tempCodeRedeemedAt: null,
     reviewedBy: null,
     createdAt: new Date().toISOString(),
     reviewedAt: null,
@@ -508,16 +784,17 @@ authRouter.post('/request-admin-reset', loginLimiter, validateBody(resetRequestS
     requestItem.id,
     `Password reset requested for ${adminEmail}.`,
     { emailSuppressed: !emailAllowed },
-    req.ip
+    req.ip,
+    { institutionId: requestItem.institutionId || null }
   );
   emitNotification({
     targetRole: 'super_admin',
-    title: 'Admin Password Reset Requested',
+    title: 'Password Reset Requested',
     message: `${requestItem.adminName} requested a temporary reset code.`,
     severity: 'warning',
   });
-  broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' });
-  res.status(201).json({ request: requestItem, emailDispatched: false });
+  broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' }, { targetRoles: ['super_admin'] });
+  res.status(201).json({ request: sanitizeResetRequestForState(requestItem), emailDispatched: false });
 });
 
 const redeemResetCodeSchema = z.object({
@@ -525,13 +802,6 @@ const redeemResetCodeSchema = z.object({
   tempCode: z.string().trim().min(4, 'Enter the temporary reset code.').max(32),
   newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
 });
-
-function constantTimeCodeMatch(provided: string, expected: string): boolean {
-  const a = Buffer.from(provided.trim().toUpperCase(), 'utf8');
-  const b = Buffer.from(expected.trim().toUpperCase(), 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
 
 authRouter.post('/redeem-reset-code', loginLimiter, validateBody(redeemResetCodeSchema), (req, res) => {
   const email = req.body.email.toLowerCase();
@@ -556,13 +826,16 @@ authRouter.post('/redeem-reset-code', loginLimiter, validateBody(redeemResetCode
   }
 
   const state = getState();
+  const nowMs = Date.now();
   const user = state.users.find((u) => u.email.toLowerCase() === email && u.status !== 'suspended');
   const matchingRequest = state.passwordResetRequests.find(
     (r) =>
       r.adminEmail.toLowerCase() === email &&
       r.status === 'approved' &&
-      Boolean(r.tempCode) &&
-      constantTimeCodeMatch(req.body.tempCode, r.tempCode!)
+      Boolean(r.tempCodeHash) &&
+      !r.tempCodeRedeemedAt &&
+      (!r.tempCodeExpiresAt || Date.parse(r.tempCodeExpiresAt) > nowMs) &&
+      verifyHashedOneTimeCode(req.body.tempCode, r.tempCodeHash)
   );
 
   if (!user || !matchingRequest) {
@@ -574,11 +847,14 @@ authRouter.post('/redeem-reset-code', loginLimiter, validateBody(redeemResetCode
   clearLoginFailures(email, clientIp);
   user.passwordHash = bcrypt.hashSync(req.body.newPassword, 10);
   user.mustChangePassword = false;
+  // Single-use atomic invalidation: clear hash immediately
   matchingRequest.tempCode = null;
+  matchingRequest.tempCodeHash = null;
+  matchingRequest.tempCodeRedeemedAt = new Date(nowMs).toISOString();
   matchingRequest.reviewedBy = matchingRequest.reviewedBy?.includes('Redeemed')
     ? matchingRequest.reviewedBy
     : `${matchingRequest.reviewedBy || 'Super Admin'} · Redeemed`;
-  matchingRequest.reviewedAt = new Date().toISOString();
+  matchingRequest.reviewedAt = new Date(nowMs).toISOString();
   saveState();
 
   const revokedSessions = revokeAllTokensForUser(user.id);
@@ -589,9 +865,10 @@ authRouter.post('/redeem-reset-code', loginLimiter, validateBody(redeemResetCode
     matchingRequest.id,
     `${user.fullName} redeemed an approved temporary reset code and updated password (${revokedSessions} session${revokedSessions === 1 ? '' : 's'} revoked).`,
     { revokedSessions },
-    req.ip
+    req.ip,
+    { institutionId: user.institutionId || null }
   );
-  broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' });
+  broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' }, { targetRoles: ['super_admin'] });
   res.json({
     ok: true,
     revokedSessions,

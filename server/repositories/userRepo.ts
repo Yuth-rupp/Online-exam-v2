@@ -22,6 +22,9 @@ export function loadUsers(db: DatabaseSync): UserRecord[] {
       telegramUsername: String(r.telegram_username || ''),
       avatarKey: (r.avatar_key as UserRecord['avatarKey']) ?? null,
       avatarUrl: r.avatar_url ? String(r.avatar_url) : undefined,
+      totpSecret: r.totp_secret ? String(r.totp_secret) : null,
+      totpEnabled: Boolean(r.totp_enabled),
+      totpRecoveryCodeHashes: safeParseJson<string[]>(r.totp_recovery_hashes_json as string, []),
       lastLoginAt: r.last_login_at ? String(r.last_login_at) : null,
       createdAt: String(r.created_at),
     })
@@ -34,8 +37,9 @@ export function saveUsers(db: DatabaseSync, users: UserRecord[]): void {
       id, first_name, last_name, full_name, email, password_hash, role,
       institutional_id, institution_id, department_id, assigned_department_ids_json,
       status, must_change_password, is_demo_account, telegram_username,
-      avatar_key, avatar_url, last_login_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      avatar_key, avatar_url, totp_secret, totp_enabled, totp_recovery_hashes_json,
+      last_login_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       first_name = excluded.first_name,
       last_name = excluded.last_name,
@@ -53,6 +57,9 @@ export function saveUsers(db: DatabaseSync, users: UserRecord[]): void {
       telegram_username = excluded.telegram_username,
       avatar_key = excluded.avatar_key,
       avatar_url = excluded.avatar_url,
+      totp_secret = excluded.totp_secret,
+      totp_enabled = excluded.totp_enabled,
+      totp_recovery_hashes_json = excluded.totp_recovery_hashes_json,
       last_login_at = excluded.last_login_at,
       created_at = excluded.created_at
   `);
@@ -75,6 +82,9 @@ export function saveUsers(db: DatabaseSync, users: UserRecord[]): void {
       u.telegramUsername || '',
       u.avatarKey || null,
       u.avatarUrl || null,
+      u.totpSecret || null,
+      u.totpEnabled ? 1 : 0,
+      JSON.stringify(u.totpRecoveryCodeHashes || []),
       u.lastLoginAt || null,
       u.createdAt
     );

@@ -11,7 +11,9 @@ import { writeLimiter } from '../middleware/rateLimit.ts';
 import { requireRole } from '../middleware/rbac.ts';
 import { validateBody } from '../middleware/validate.ts';
 import { broadcastEvent, clearAllPresence } from '../realtime.ts';
+import { canAdminAccessInstitution, sanitizeResetRequestForState } from '../services/access.ts';
 import { buildPublicState, emitAudit, emitNotification } from '../services/events.ts';
+import { hashOneTimeCode } from '../services/totp.ts';
 import {
   getDemoResetSchedule,
   getRepository,
@@ -53,7 +55,7 @@ superAdminRouter.post(
     state.institutions.push(inst);
     saveState();
     emitAudit(req.user!, 'INSTITUTION_CREATED', 'Institution', inst.id, `Created institution ${inst.name} (${inst.code}).`, { domain: inst.domain }, req.ip);
-    broadcastEvent('STATE_INVALIDATED', { scope: 'institutions' });
+    broadcastEvent('STATE_INVALIDATED', { scope: 'institutions' }, { targetRoles: ['super_admin'] });
     res.status(201).json({ institution: inst });
   }
 );
@@ -74,6 +76,9 @@ superAdminRouter.delete(
     }
     state.institutions = state.institutions.filter((i) => i.id !== id);
     state.departments = state.departments.filter((d) => d.institutionId !== id);
+    if (state.policiesByInstitution && id in state.policiesByInstitution) {
+      delete state.policiesByInstitution[id];
+    }
     saveState();
     emitAudit(
       req.user!,
@@ -84,7 +89,7 @@ superAdminRouter.delete(
       {},
       req.ip
     );
-    broadcastEvent('STATE_INVALIDATED', { scope: 'institutions' });
+    broadcastEvent('STATE_INVALIDATED', { scope: 'institutions' }, { targetRoles: ['super_admin', 'admin'], targetInstitutionId: id });
     res.json({ ok: true });
   }
 );
@@ -105,9 +110,29 @@ superAdminRouter.post(
   validateBody(deptSchema),
   (req: AuthedRequest, res) => {
     const state = getState();
+    const actor = req.user!;
+    let targetInstitutionId = '';
+    if (actor.role === 'admin') {
+      if (!actor.institutionId) {
+        sendError(res, 403, 'NO_INSTITUTION', 'Your admin account is not assigned to an institution.');
+        return;
+      }
+      if (req.body.institutionId && !canAdminAccessInstitution(actor, req.body.institutionId)) {
+        sendError(res, 403, 'FORBIDDEN', 'Admins cannot create departments in another institution.');
+        return;
+      }
+      targetInstitutionId = actor.institutionId;
+    } else if (req.body.institutionId) {
+      if (!state.institutions.some((i) => i.id === req.body.institutionId)) {
+        sendError(res, 400, 'INVALID_INSTITUTION', 'Selected institution does not exist.');
+        return;
+      }
+      targetInstitutionId = req.body.institutionId;
+    }
+
     const dept = {
       id: newId('dept'),
-      institutionId: req.body.institutionId || state.institutions[0]?.id || '',
+      institutionId: targetInstitutionId,
       name: req.body.name,
       code: req.body.code.toUpperCase(),
       headName: req.body.headName || 'TBD',
@@ -116,8 +141,21 @@ superAdminRouter.post(
     };
     state.departments.push(dept);
     saveState();
-    emitAudit(req.user!, 'DEPARTMENT_CREATED', 'Department', dept.id, `Created department ${dept.name} (${dept.code}).`, { institutionId: dept.institutionId }, req.ip);
-    broadcastEvent('STATE_INVALIDATED', { scope: 'departments' });
+    emitAudit(
+      actor,
+      'DEPARTMENT_CREATED',
+      'Department',
+      dept.id,
+      `Created department ${dept.name} (${dept.code}).`,
+      { institutionId: dept.institutionId },
+      req.ip,
+      { institutionId: dept.institutionId || null }
+    );
+    broadcastEvent(
+      'STATE_INVALIDATED',
+      { scope: 'departments' },
+      { targetRoles: ['admin', 'super_admin'], targetInstitutionId: dept.institutionId || null }
+    );
     res.status(201).json({ department: dept });
   }
 );
@@ -125,6 +163,8 @@ superAdminRouter.post(
 const resetDecisionSchema = z.object({
   status: z.enum(['approved', 'rejected']),
 });
+
+const RESET_CODE_TTL_MS = 15 * 60 * 1000; // 15 minutes, single-use
 
 superAdminRouter.patch(
   '/password-requests/:id',
@@ -139,32 +179,57 @@ superAdminRouter.patch(
       sendError(res, 404, 'REQUEST_NOT_FOUND', 'Password reset request not found.');
       return;
     }
+    if (item.status !== 'pending' || item.tempCodeRedeemedAt) {
+      sendError(res, 409, 'REQUEST_ALREADY_PROCESSED', 'This password reset request has already been processed.');
+      return;
+    }
     const action = req.body.status;
+    const nowMs = Date.now();
     item.status = action;
     item.reviewedBy = req.user!.fullName;
-    item.reviewedAt = new Date().toISOString();
-    item.tempCode = action === 'approved' ? `TMP-${crypto.randomBytes(3).toString('hex').toUpperCase()}` : null;
+    item.reviewedAt = new Date(nowMs).toISOString();
+
+    let oneTimeCode: string | null = null;
+    if (action === 'approved') {
+      oneTimeCode = `TMP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      // Persist ONLY the hash and expiry — never store plaintext reset codes
+      item.tempCode = null;
+      item.tempCodeHash = hashOneTimeCode(oneTimeCode);
+      item.tempCodeExpiresAt = new Date(nowMs + RESET_CODE_TTL_MS).toISOString();
+      item.tempCodeRedeemedAt = null;
+    } else {
+      item.tempCode = null;
+      item.tempCodeHash = null;
+      item.tempCodeExpiresAt = null;
+    }
     saveState();
+
     emitAudit(
       req.user!,
       `PASSWORD_RESET_${action.toUpperCase()}`,
       'PasswordResetRequest',
       item.id,
       `${action} password reset request for ${item.adminEmail}.`,
-      { tempCodeIssued: Boolean(item.tempCode) },
-      req.ip
+      { tempCodeIssued: Boolean(oneTimeCode), expiresInMinutes: oneTimeCode ? 15 : 0 },
+      req.ip,
+      { institutionId: item.institutionId || null }
     );
     emitNotification({
       targetRole: 'admin',
+      institutionId: item.institutionId || null,
       title: `Password Reset ${action === 'approved' ? 'Approved' : 'Rejected'}`,
       message:
         action === 'approved'
-          ? `Temporary reset code generated for ${item.adminEmail}.`
+          ? `Temporary reset code generated for ${item.adminEmail} (expires in 15 minutes).`
           : `Request for ${item.adminEmail} was rejected.`,
       severity: action === 'approved' ? 'success' : 'warning',
     });
-    broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' });
-    res.json({ request: item });
+    broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' }, { targetRoles: ['super_admin'] });
+    res.json({
+      request: sanitizeResetRequestForState(item),
+      issuedCode: oneTimeCode,
+      expiresAt: item.tempCodeExpiresAt ?? null,
+    });
   }
 );
 
@@ -337,25 +402,81 @@ superAdminRouter.post(
       return;
     }
     const repo = getRepository();
-    const filePath = snapshot.backupFile ? repo.getBackupFilePath?.(snapshot.backupFile) : null;
     const jobId = newId('rst');
-    const stages = [
-      { stage: 'Started', progress: 20, detail: `Validating snapshot ${snapshot.checksum}...` },
-      {
-        stage: 'Snapshotting Tables',
-        progress: 55,
-        detail: filePath ? 'Verifying standalone .sqlite file checksum on disk...' : 'Checking archive metadata...',
-      },
-      { stage: 'Verifying Checksum', progress: 85, detail: `Confirming parity across ${snapshot.tablesCount} tables...` },
-      { stage: 'Completed', progress: 100, detail: `Restore verification completed from "${snapshot.label}".` },
-    ];
-    stages.forEach((step, idx) => {
-      setTimeout(() => {
-        broadcastEvent('RESTORE_JOB_PROGRESS', { jobId, snapshotId: snapshot.id, ...step }, { targetRoles: ['super_admin'] });
-        if (idx === stages.length - 1) {
-          emitAudit(req.user!, 'BACKUP_RESTORED', 'BackupSnapshot', snapshot.id, `Verified restore drill from "${snapshot.label}".`, { checksum: snapshot.checksum }, req.ip);
-        }
-      }, idx * 550);
+    const syncMode = Boolean(process.env.VITEST);
+
+    const runVerification = () => {
+      if (!snapshot.backupFile || !repo.verifyBackupSnapshotFile) {
+        return { ok: false, reason: 'Snapshot archive file is unavailable for verification.' };
+      }
+      const result = repo.verifyBackupSnapshotFile(snapshot.backupFile, snapshot.checksum);
+      if (result.ok) {
+        snapshot.status = 'completed';
+        saveState();
+        broadcastEvent(
+          'RESTORE_JOB_PROGRESS',
+          {
+            jobId,
+            snapshotId: snapshot.id,
+            stage: 'Completed',
+            progress: 100,
+            detail: `Verified SHA-256 checksum (${result.actualChecksum}) and SQLite integrity across ${result.tablesCount} tables.`,
+          },
+          { targetRoles: ['super_admin'] }
+        );
+        emitAudit(
+          req.user!,
+          'BACKUP_VERIFIED',
+          'BackupSnapshot',
+          snapshot.id,
+          `Verified backup archive "${snapshot.label}" (checksum ${result.actualChecksum}, ${result.tablesCount} tables, integrity ${result.integrity}).`,
+          { checksum: result.actualChecksum, tablesCount: result.tablesCount, integrity: result.integrity },
+          req.ip
+        );
+      } else {
+        snapshot.status = 'failed';
+        saveState();
+        broadcastEvent(
+          'RESTORE_JOB_PROGRESS',
+          {
+            jobId,
+            snapshotId: snapshot.id,
+            stage: 'Failed',
+            progress: 100,
+            detail: result.reason || 'Backup verification failed.',
+          },
+          { targetRoles: ['super_admin'] }
+        );
+        emitAudit(
+          req.user!,
+          'BACKUP_VERIFICATION_FAILED',
+          'BackupSnapshot',
+          snapshot.id,
+          `Backup verification failed for "${snapshot.label}": ${result.reason}`,
+          { expectedChecksum: snapshot.checksum, actualChecksum: result.actualChecksum ?? null },
+          req.ip
+        );
+      }
+      return result;
+    };
+
+    if (syncMode) {
+      const verification = runVerification();
+      if (!verification.ok) {
+        sendError(res, 409, 'BACKUP_CORRUPTED', verification.reason || 'Backup verification failed.');
+        return;
+      }
+      res.status(200).json({ jobId, verified: true, verification });
+      return;
+    }
+
+    broadcastEvent(
+      'RESTORE_JOB_PROGRESS',
+      { jobId, snapshotId: snapshot.id, stage: 'Started', progress: 25, detail: `Checking SHA-256 digest for ${snapshot.id}...` },
+      { targetRoles: ['super_admin'] }
+    );
+    setImmediate(() => {
+      runVerification();
     });
     res.status(202).json({ jobId });
   }
@@ -371,7 +492,11 @@ superAdminRouter.delete(
     const state = getState();
     const id = String(req.params.id);
     const target = state.backups.find((b) => b.id === id);
-    if (target?.backupFile) {
+    if (!target) {
+      sendError(res, 404, 'SNAPSHOT_NOT_FOUND', 'Backup snapshot not found.');
+      return;
+    }
+    if (target.backupFile) {
       getRepository().deleteBackupFile?.(target.backupFile);
     }
     state.backups = state.backups.filter((b) => b.id !== id);
@@ -414,7 +539,7 @@ superAdminRouter.patch(
       { maintenanceMode: state.globalSettings.maintenanceMode },
       req.ip
     );
-    broadcastEvent('STATE_INVALIDATED', { scope: 'globalSettings' });
+    broadcastEvent('STATE_INVALIDATED', { scope: 'globalSettings' }, { broadcastAllAuthenticated: true });
     res.json({ globalSettings: state.globalSettings });
   }
 );
@@ -435,7 +560,7 @@ superAdminRouter.post(
     resetStateToEmpty();
     clearAllPresence();
     logger.warn('system_data_reset', { initiatedBy: actorEmail });
-    broadcastEvent('STATE_INVALIDATED', { scope: 'reset' });
+    broadcastEvent('STATE_INVALIDATED', { scope: 'reset' }, { broadcastAllAuthenticated: true });
     res.json({ ok: true, needsSetup: true });
   }
 );
@@ -470,7 +595,7 @@ superAdminRouter.post(
       req.ip
     );
     logger.info('demo_data_manual_reset', { initiatedBy: actorEmail });
-    broadcastEvent('STATE_INVALIDATED', { scope: 'demo_reset' });
+    broadcastEvent('STATE_INVALIDATED', { scope: 'demo_reset' }, { broadcastAllAuthenticated: true });
     res.json({
       ok: true,
       token,

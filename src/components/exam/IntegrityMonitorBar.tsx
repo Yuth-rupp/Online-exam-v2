@@ -2,10 +2,9 @@ import { ShieldAlert, ShieldCheck } from 'lucide-react';
 
 interface IntegrityMonitorBarProps {
   flagCount: number;
-  onSimulateFlag: () => void;
 }
 
-export function IntegrityMonitorBar({ flagCount, onSimulateFlag }: IntegrityMonitorBarProps) {
+export function IntegrityMonitorBar({ flagCount }: IntegrityMonitorBarProps) {
   const hasFlags = flagCount > 0;
   return (
     <div className="pt-4 border-t border-[var(--border)] space-y-2.5">
@@ -31,13 +30,6 @@ export function IntegrityMonitorBar({ flagCount, onSimulateFlag }: IntegrityMoni
       <p className="text-[11px] text-[var(--muted)] leading-relaxed">
         Focus changes, fullscreen exits, and copy/paste actions are logged automatically to keep exams fair.
       </p>
-      <button
-        type="button"
-        onClick={onSimulateFlag}
-        className="w-full py-2 min-h-[40px] rounded-xl border border-[#F43F5E]/30 text-[#BE123C] dark:text-[#FB7185] text-[11px] font-semibold hover:bg-[#F43F5E]/10 cursor-pointer transition-colors"
-      >
-        Simulate Integrity Flag (Test)
-      </button>
     </div>
   );
 }

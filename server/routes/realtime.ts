@@ -54,8 +54,8 @@ realtimeRouter.get('/events', (req, res) => {
   }
 
   const user = getState().users.find((u) => u.id === grant.userId);
-  if (!user) {
-    sendError(res, 401, 'UNAUTHORIZED', 'Account no longer exists.');
+  if (!user || user.status === 'suspended') {
+    sendError(res, 401, 'UNAUTHORIZED', 'Account no longer exists or is suspended.');
     return;
   }
 
@@ -69,9 +69,9 @@ realtimeRouter.get('/events', (req, res) => {
   });
 });
 
-// Live Presence snapshot & heartbeat ping
-realtimeRouter.get('/presence', requireAuth, (_req, res) => {
-  res.json({ presence: getPresenceSnapshot(), serverNow: new Date().toISOString() });
+// Live Presence snapshot & heartbeat ping (strictly scoped to caller's role & ownership)
+realtimeRouter.get('/presence', requireAuth, (req: AuthedRequest, res) => {
+  res.json({ presence: getPresenceSnapshot(req.user!), serverNow: new Date().toISOString() });
 });
 
 const presenceSchema = z.object({

@@ -14,9 +14,47 @@ import { IntegrityMonitorBar } from '../../components/exam/IntegrityMonitorBar';
 import type { ExamSession, Submission } from '../../types';
 
 interface PendingSave {
+  revision: number;
   answers: Record<string, string>;
   index: number;
   flagged: string[];
+}
+
+const DRAFT_STORAGE_PREFIX = 'examshield_draft_';
+
+function readLocalDraft(sessionId: string): PendingSave | null {
+  try {
+    const raw = window.localStorage.getItem(`${DRAFT_STORAGE_PREFIX}${sessionId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingSave>;
+    if (typeof parsed.revision !== 'number' || !parsed.answers || typeof parsed.answers !== 'object') {
+      return null;
+    }
+    return {
+      revision: parsed.revision,
+      answers: parsed.answers,
+      index: typeof parsed.index === 'number' ? parsed.index : 0,
+      flagged: Array.isArray(parsed.flagged) ? parsed.flagged : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDraft(sessionId: string, draft: PendingSave): void {
+  try {
+    window.localStorage.setItem(`${DRAFT_STORAGE_PREFIX}${sessionId}`, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearLocalDraft(sessionId: string): void {
+  try {
+    window.localStorage.removeItem(`${DRAFT_STORAGE_PREFIX}${sessionId}`);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function LiveExamRoom() {
@@ -53,10 +91,21 @@ export function LiveExamRoom() {
     [data, session]
   );
 
-  const questions = useMemo(
-    () => (data && exam ? data.questions.filter((q) => q.examId === exam.id) : []),
-    [data, exam]
-  );
+  const questions = useMemo(() => {
+    if (!data || !exam) return [];
+    const list = data.questions.filter((q) => q.examId === exam.id);
+    if (!exam.shuffleQuestions || !session) return list;
+    const hash = (id: string) => {
+      let h = 2166136261;
+      const key = `${session.id}:${id}`;
+      for (let i = 0; i < key.length; i += 1) {
+        h ^= key.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    };
+    return [...list].sort((a, b) => hash(a.id) - hash(b.id));
+  }, [data, exam, session]);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -73,6 +122,7 @@ export function LiveExamRoom() {
   const [lastWarning, setLastWarning] = useState<string | null>(null);
 
   const hydratedSessionRef = useRef<string | null>(null);
+  const draftRevisionRef = useRef<number>(0);
   const lastFlagTimeRef = useRef<number>(0);
   const pendingSaveRef = useRef<PendingSave | null>(null);
   const saveTimerRef = useRef<number | null>(null);
@@ -97,11 +147,28 @@ export function LiveExamRoom() {
   useEffect(() => {
     if (session && hydratedSessionRef.current !== session.id) {
       hydratedSessionRef.current = session.id;
-      setAnswers(session.draftAnswers || {});
-      setFlaggedIds(session.flaggedQuestionIds || []);
-      setCurrentIndex(Math.min(session.currentQuestionIndex || 0, Math.max(0, questions.length - 1)));
+      const serverRev = session.draftRevision ?? 0;
+      const localDraft =
+        session.status === 'in_progress' || session.status === 'flagged'
+          ? readLocalDraft(session.id)
+          : null;
+
+      if (localDraft && localDraft.revision > serverRev) {
+        draftRevisionRef.current = localDraft.revision;
+        setAnswers(localDraft.answers);
+        setFlaggedIds(localDraft.flagged);
+        setCurrentIndex(Math.min(localDraft.index, Math.max(0, questions.length - 1)));
+        pendingSaveRef.current = localDraft;
+        setSaveStatus(navigator.onLine ? 'saving' : 'offline');
+      } else {
+        draftRevisionRef.current = serverRev;
+        setAnswers(session.draftAnswers || {});
+        setFlaggedIds(session.flaggedQuestionIds || []);
+        setCurrentIndex(Math.min(session.currentQuestionIndex || 0, Math.max(0, questions.length - 1)));
+        clearLocalDraft(session.id);
+        setSaveStatus('saved');
+      }
       setTimeLeft(computeAuthoritativeRemaining());
-      setSaveStatus('saved');
     }
   }, [session, questions.length, computeAuthoritativeRemaining]);
 
@@ -111,6 +178,7 @@ export function LiveExamRoom() {
       setLastWarning(session.warningsFromTeacher[0].message);
     }
     if ((session.status === 'force_ended' || session.status === 'submitted') && !receipt && data) {
+      clearLocalDraft(session.id);
       const found = data.submissions.find((s) => s.sessionId === session.id);
       if (found) setReceipt(found);
       if (session.status === 'force_ended') {
@@ -125,6 +193,7 @@ export function LiveExamRoom() {
 
   const handleExpiredError = useCallback(
     async (message: string) => {
+      if (session) clearLocalDraft(session.id);
       setExpiredNotice(message);
       await refreshState();
       pushToast({
@@ -133,7 +202,7 @@ export function LiveExamRoom() {
         severity: 'warning',
       });
     },
-    [refreshState, pushToast]
+    [session, refreshState, pushToast]
   );
 
   const flushPendingSave = useCallback(async () => {
@@ -142,7 +211,7 @@ export function LiveExamRoom() {
     pendingSaveRef.current = null;
     setSaveStatus('saving');
     try {
-      await apiRequest(
+      const res = await apiRequest<{ draftRevision?: number; ignoredStale?: boolean }>(
         `/api/sessions/${session.id}/progress`,
         {
           method: 'POST',
@@ -150,25 +219,46 @@ export function LiveExamRoom() {
             currentQuestionIndex: snapshot.index,
             draftAnswers: snapshot.answers,
             flaggedQuestionIds: snapshot.flagged,
-            timeRemainingSeconds: timeLeftRef.current,
+            clientRevision: snapshot.revision,
           }),
         },
         token
       );
-      if (!pendingSaveRef.current) setSaveStatus('saved');
+      if (typeof res.draftRevision === 'number' && res.draftRevision > draftRevisionRef.current) {
+        draftRevisionRef.current = res.draftRevision;
+      }
+      if (!pendingSaveRef.current) {
+        clearLocalDraft(session.id);
+        setSaveStatus('saved');
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 410) {
         void handleExpiredError(err.message);
         return;
       }
+      if (err instanceof ApiError && err.status === 409) {
+        clearLocalDraft(session.id);
+        setSaveStatus('saved');
+        await refreshState();
+        return;
+      }
       if (!pendingSaveRef.current) pendingSaveRef.current = snapshot;
       setSaveStatus('offline');
     }
-  }, [session, receipt, token, handleExpiredError]);
+  }, [session, receipt, token, handleExpiredError, refreshState]);
 
   const scheduleSave = useCallback(
     (nextAnswers: Record<string, string>, nextIndex: number, nextFlagged: string[]) => {
-      pendingSaveRef.current = { answers: nextAnswers, index: nextIndex, flagged: nextFlagged };
+      const nextRevision = draftRevisionRef.current + 1;
+      draftRevisionRef.current = nextRevision;
+      const snapshot: PendingSave = {
+        revision: nextRevision,
+        answers: nextAnswers,
+        index: nextIndex,
+        flagged: nextFlagged,
+      };
+      pendingSaveRef.current = snapshot;
+      if (session) writeLocalDraft(session.id, snapshot);
       setSaveStatus(navigator.onLine ? 'saving' : 'offline');
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
@@ -176,8 +266,15 @@ export function LiveExamRoom() {
         void flushPendingSave();
       }, 450);
     },
-    [flushPendingSave]
+    [session, flushPendingSave]
   );
+
+  // Immediately flush any restored localStorage draft that is newer than server state
+  useEffect(() => {
+    if (isActive && pendingSaveRef.current && navigator.onLine) {
+      void flushPendingSave();
+    }
+  }, [isActive, flushPendingSave]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -279,7 +376,9 @@ export function LiveExamRoom() {
           method: 'POST',
           body: JSON.stringify({
             cameraActive: session.cameraActive,
-            frameLabel: 'Camera heartbeat verified · Face centered',
+            frameLabel: session.cameraActive
+              ? 'Browser heartbeat active (camera toggled on)'
+              : 'Browser heartbeat active (no camera)',
             timeRemainingSeconds: timeLeftRef.current,
           }),
         },
@@ -370,6 +469,8 @@ export function LiveExamRoom() {
         { method: 'POST', body: JSON.stringify({ answers }) },
         token
       );
+      clearLocalDraft(session.id);
+      pendingSaveRef.current = null;
       setReceipt(res.submission);
       setSubmitConfirmOpen(false);
       await refreshState();
@@ -503,12 +604,7 @@ export function LiveExamRoom() {
         currentIndex={currentIndex}
         onNavigate={handleNavigate}
       />
-      <IntegrityMonitorBar
-        flagCount={session.flags.length}
-        onSimulateFlag={() =>
-          void recordFlag('tab_switch', 'Simulated integrity test event triggered by student.')
-        }
-      />
+      <IntegrityMonitorBar flagCount={session.flags.length} />
     </>
   );
 

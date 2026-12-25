@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Camera,
-  CheckCircle2,
   KeyRound,
   Maximize2,
   Search,
@@ -44,7 +43,7 @@ export function StudentExams() {
       const match = data.exams.find((e) => e.id === activeExamId);
       if (match) {
         setSelectedExam(match);
-        setAccessCode(match.accessCode);
+        setAccessCode(match.accessCode || '');
       }
     }
   }, [activeExamId, data]);
@@ -76,7 +75,7 @@ export function StudentExams() {
       const course = data.courses.find((c) => c.id === exam.courseId);
       return (
         exam.title.toLowerCase().includes(q) ||
-        exam.accessCode.toLowerCase().includes(q) ||
+        (exam.accessCode || '').toLowerCase().includes(q) ||
         course?.code.toLowerCase().includes(q) ||
         course?.title.toLowerCase().includes(q)
       );
@@ -124,31 +123,6 @@ export function StudentExams() {
     }
   };
 
-  const handleSimulateApproval = async () => {
-    if (!handshakeSession) return;
-    setBusy(true);
-    try {
-      const res = await apiRequest<{ session: ExamSession }>(
-        `/api/sessions/${handshakeSession.id}/approve-key`,
-        { method: 'POST', body: JSON.stringify({ selfSimulate: true }) },
-        token
-      );
-      setHandshakeSession(res.session);
-      setActiveSessionId(res.session.id);
-      setActiveExamId(res.session.examId);
-      await refreshState();
-      setActivePage('live-exam-room');
-    } catch (err) {
-      pushToast({
-        title: 'Approval Failed',
-        message: err instanceof Error ? err.message : 'Unable to approve handshake.',
-        severity: 'critical',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (!data || !user) return null;
 
   return (
@@ -172,7 +146,7 @@ export function StudentExams() {
             <input
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Search exams or codes..."
+              placeholder="Search exams or courses..."
               aria-label="Search exams"
               className="field-input pl-9 pr-3 py-2 text-xs w-52"
             />
@@ -198,7 +172,6 @@ export function StudentExams() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredExams.map((exam) => {
             const course = data.courses.find((c) => c.id === exam.courseId);
-            const qCount = data.questions.filter((q) => q.examId === exam.id).length;
             const statusTone = exam.status === 'live' ? 'emerald' : exam.status === 'scheduled' ? 'amber' : 'slate';
             const existingSession = data.sessions.find(
               (s) =>
@@ -206,6 +179,14 @@ export function StudentExams() {
                 s.studentId === user.id &&
                 (s.status === 'in_progress' || s.status === 'flagged' || s.status === 'waiting_handshake')
             );
+            const completedSession = !existingSession
+              ? data.sessions.find(
+                  (s) =>
+                    s.examId === exam.id &&
+                    s.studentId === user.id &&
+                    (s.status === 'submitted' || s.status === 'force_ended')
+                )
+              : undefined;
             return (
               <div
                 key={exam.id}
@@ -232,8 +213,7 @@ export function StudentExams() {
 
                 <div className="pt-3.5 border-t border-[var(--border)] flex items-center justify-between gap-3">
                   <div className="text-[11px] text-[var(--muted)] font-mono tabular-nums">
-                    {qCount} items · Code{' '}
-                    <span className="text-[var(--ink)] font-semibold">{exam.accessCode}</span>
+                    {exam.durationMinutes} min · {exam.requiresHandshake ? 'Proctor check-in' : 'Direct entry'}
                   </div>
                   {existingSession && (existingSession.status === 'in_progress' || existingSession.status === 'flagged') ? (
                     <Button
@@ -247,17 +227,25 @@ export function StudentExams() {
                       Resume Room
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </Button>
+                  ) : completedSession ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setActivePage('student-history')}
+                    >
+                      View Receipt
+                    </Button>
                   ) : (
                     <Button
                       size="sm"
                       variant={exam.status === 'live' ? 'primary' : 'secondary'}
                       onClick={() => {
                         setSelectedExam(exam);
-                        setAccessCode(exam.accessCode);
+                        setAccessCode(exam.accessCode || '');
                         setHandshakeSession(existingSession?.status === 'waiting_handshake' ? existingSession : null);
                       }}
                     >
-                      Enter Lobby
+                      {existingSession?.status === 'waiting_handshake' ? 'View Lobby Key' : 'Enter Lobby'}
                     </Button>
                   )}
                 </div>
@@ -290,7 +278,7 @@ export function StudentExams() {
               <label className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/50 cursor-pointer">
                 <span className="flex items-center gap-2.5 text-xs font-medium text-[var(--ink)]">
                   <Camera className="w-4 h-4 text-[#10B981]" aria-hidden="true" />
-                  Webcam check ready
+                  Webcam ready (check-in status only; no video uploaded)
                 </span>
                 <input
                   type="checkbox"
@@ -371,7 +359,7 @@ export function StudentExams() {
               Connected live and waiting for proctor approval
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <div className="flex justify-center pt-1">
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -380,14 +368,6 @@ export function StudentExams() {
                 }}
               >
                 Close Lobby
-              </Button>
-              <Button
-                onClick={() => void handleSimulateApproval()}
-                disabled={busy}
-                className="flex-1"
-              >
-                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                {busy ? 'Unlocking...' : 'Simulate Proctor Approval'}
               </Button>
             </div>
           </div>

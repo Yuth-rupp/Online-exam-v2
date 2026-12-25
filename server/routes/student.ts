@@ -6,7 +6,14 @@ import { sendError } from '../middleware/errors.ts';
 import { writeLimiter } from '../middleware/rateLimit.ts';
 import { validateBody } from '../middleware/validate.ts';
 import { broadcastEvent, updatePresence } from '../realtime.ts';
-import { getState, newId, saveState, stripPassword } from '../store.ts';
+import {
+  canManageSession,
+  getInstitutionIdForExam,
+  getInstitutionIdForSession,
+  getPolicyForInstitution,
+  isExamVisibleToStudent,
+  isNotificationVisibleToUser,
+} from '../services/access.ts';
 import {
   computeSessionRemainingSeconds,
   finalizeSubmissionFromSession,
@@ -14,6 +21,7 @@ import {
   validateAndRecordFlags,
 } from '../services/examEngine.ts';
 import { emitAudit, emitNotification } from '../services/events.ts';
+import { getState, newId, saveSessionHeartbeat, saveSessionProgress, saveState, stripPassword } from '../store.ts';
 
 export const studentRouter = Router();
 
@@ -23,20 +31,38 @@ const profileSchema = z.object({
   telegramUsername: z.string().trim().max(60).optional(),
 });
 
-studentRouter.patch('/profile', writeLimiter, requireAuth, validateBody(profileSchema), (req: AuthedRequest, res) => {
+studentRouter.patch('/profile', requireAuth, writeLimiter, validateBody(profileSchema), (req: AuthedRequest, res) => {
   const user = req.user!;
   if (req.body.firstName) user.firstName = req.body.firstName;
   if (req.body.lastName) user.lastName = req.body.lastName;
   user.fullName = `${user.firstName} ${user.lastName}`;
   if (req.body.telegramUsername !== undefined) user.telegramUsername = req.body.telegramUsername;
   saveState();
-  broadcastEvent('STATE_INVALIDATED', { scope: 'users' });
+  broadcastEvent(
+    'STATE_INVALIDATED',
+    { scope: 'users' },
+    {
+      targetUserId: user.id,
+      targetRoles: ['admin', 'super_admin'],
+      targetInstitutionId: user.institutionId || null,
+      targetDepartmentId: user.departmentId || null,
+    }
+  );
   res.json({ user: stripPassword(user) });
 });
 
-studentRouter.post('/exams/:id/toggle-hidden', writeLimiter, requireAuth, (req: AuthedRequest, res) => {
+studentRouter.post('/exams/:id/toggle-hidden', requireAuth, writeLimiter, (req: AuthedRequest, res) => {
   const state = getState();
   const examId = String(req.params.id);
+  const exam = state.exams.find((e) => e.id === examId);
+  if (!exam) {
+    sendError(res, 404, 'EXAM_NOT_FOUND', 'Exam not found.');
+    return;
+  }
+  if (req.user!.role === 'student' && !isExamVisibleToStudent(state, req.user!, exam)) {
+    sendError(res, 403, 'FORBIDDEN', 'You do not have access to this exam.');
+    return;
+  }
   const list = new Set(state.hiddenExamIdsByUser[req.user!.id] || []);
   if (list.has(examId)) list.delete(examId);
   else list.add(examId);
@@ -45,7 +71,7 @@ studentRouter.post('/exams/:id/toggle-hidden', writeLimiter, requireAuth, (req: 
   res.json({ hiddenExamIds: state.hiddenExamIdsByUser[req.user!.id] });
 });
 
-studentRouter.post('/exams/:id/unhide', writeLimiter, requireAuth, (req: AuthedRequest, res) => {
+studentRouter.post('/exams/:id/unhide', requireAuth, writeLimiter, (req: AuthedRequest, res) => {
   const state = getState();
   const examId = String(req.params.id);
   const list = new Set(state.hiddenExamIdsByUser[req.user!.id] || []);
@@ -55,22 +81,31 @@ studentRouter.post('/exams/:id/unhide', writeLimiter, requireAuth, (req: AuthedR
   res.json({ hiddenExamIds: state.hiddenExamIdsByUser[req.user!.id] });
 });
 
-// Notifications
-studentRouter.post('/notifications/read-all', writeLimiter, requireAuth, (req: AuthedRequest, res) => {
+// Notifications (scoped strictly to notifications visible to the caller)
+studentRouter.post('/notifications/read-all', requireAuth, writeLimiter, (req: AuthedRequest, res) => {
   const state = getState();
-  const uid = req.user!.id;
+  const user = req.user!;
+  let changed = false;
   state.notifications.forEach((n) => {
-    if (!n.readByUserIds.includes(uid)) n.readByUserIds.push(uid);
+    if (isNotificationVisibleToUser(state, user, n) && !n.readByUserIds.includes(user.id)) {
+      n.readByUserIds.push(user.id);
+      changed = true;
+    }
   });
-  saveState();
+  if (changed) saveState();
   res.json({ ok: true });
 });
 
-studentRouter.post('/notifications/:id/read', writeLimiter, requireAuth, (req: AuthedRequest, res) => {
+studentRouter.post('/notifications/:id/read', requireAuth, writeLimiter, (req: AuthedRequest, res) => {
   const state = getState();
+  const user = req.user!;
   const notif = state.notifications.find((n) => n.id === String(req.params.id));
-  if (notif && !notif.readByUserIds.includes(req.user!.id)) {
-    notif.readByUserIds.push(req.user!.id);
+  if (!notif || !isNotificationVisibleToUser(state, user, notif)) {
+    sendError(res, 404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
+    return;
+  }
+  if (!notif.readByUserIds.includes(user.id)) {
+    notif.readByUserIds.push(user.id);
     saveState();
   }
   res.json({ ok: true });
@@ -85,83 +120,121 @@ const registerKeySchema = z.object({
 
 studentRouter.post(
   '/sessions/register-key',
-  writeLimiter,
   requireAuth,
+  writeLimiter,
   rejectDuringMaintenance,
   validateBody(registerKeySchema),
   (req: AuthedRequest, res) => {
-  const state = getState();
-  const exam = state.exams.find((e) => e.id === req.body.examId);
-  if (!exam) {
-    sendError(res, 404, 'EXAM_NOT_FOUND', 'Exam not found.');
-    return;
-  }
-  const accessCode = String(req.body.accessCode || '').toUpperCase();
-  if (state.policy.requireAccessCode && exam.accessCode.toUpperCase() !== accessCode) {
-    sendError(res, 403, 'INVALID_ACCESS_CODE', 'Invalid exam access code. Check your instructor announcement.');
-    return;
-  }
+    const state = getState();
+    const exam = state.exams.find((e) => e.id === req.body.examId);
+    if (!exam) {
+      sendError(res, 404, 'EXAM_NOT_FOUND', 'Exam not found.');
+      return;
+    }
+    const examInstId = getInstitutionIdForExam(state, exam);
+    if (req.user!.institutionId && examInstId && req.user!.institutionId !== examInstId && req.user!.role !== 'super_admin') {
+      sendError(res, 403, 'FORBIDDEN', 'This exam belongs to another institution.');
+      return;
+    }
+    if (exam.status !== 'live' && req.user!.role === 'student') {
+      sendError(res, 403, 'EXAM_NOT_LIVE', 'This exam is not currently open for entry.');
+      return;
+    }
 
-  const examQuestions = state.questions.filter((q) => q.examId === exam.id);
-  let session = state.sessions.find(
-    (s) => s.examId === exam.id && s.studentId === req.user!.id && s.status !== 'submitted' && s.status !== 'force_ended'
-  );
-  if (!session) {
-    const now = new Date();
-    const handshakeKey = `HK-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-    const autoUnlocked = !(exam.requiresHandshake && state.policy.requireProctorHandshake);
-    session = {
-      id: newId('ses'),
-      examId: exam.id,
-      studentId: req.user!.id,
-      handshakeKey,
-      status: autoUnlocked ? 'in_progress' : 'waiting_handshake',
-      cameraActive: Boolean(req.body.cameraActive ?? true),
-      lastHeartbeatAt: now.toISOString(),
-      lastFrameLabel: req.body.cameraActive ? 'Camera feed active · Identity verified' : 'Simulated camera heartbeat',
-      currentQuestionIndex: 0,
-      totalQuestions: examQuestions.length,
-      answeredCount: 0,
-      timeRemainingSeconds: exam.durationMinutes * 60,
-      expiresAt: autoUnlocked ? new Date(now.getTime() + exam.durationMinutes * 60_000).toISOString() : undefined,
-      riskScore: 0,
-      trustScore: 100,
-      flags: [],
-      draftAnswers: {},
-      flaggedQuestionIds: [],
-      warningsFromTeacher: [],
-      startedAt: now.toISOString(),
-      submittedAt: null,
+    const policy = getPolicyForInstitution(state, examInstId);
+    const accessCode = String(req.body.accessCode || '').toUpperCase();
+    if (policy.requireAccessCode && exam.accessCode.toUpperCase() !== accessCode) {
+      sendError(res, 403, 'INVALID_ACCESS_CODE', 'Invalid exam access code. Check your instructor announcement.');
+      return;
+    }
+
+    const alreadyCompleted = state.sessions.find(
+      (s) =>
+        s.examId === exam.id &&
+        s.studentId === req.user!.id &&
+        (s.status === 'submitted' || s.status === 'force_ended')
+    );
+    if (alreadyCompleted && req.user!.role === 'student') {
+      sendError(res, 409, 'ALREADY_SUBMITTED', 'You have already completed this exam.');
+      return;
+    }
+
+    const examQuestions = state.questions.filter((q) => q.examId === exam.id);
+    let session = state.sessions.find(
+      (s) => s.examId === exam.id && s.studentId === req.user!.id && s.status !== 'submitted' && s.status !== 'force_ended'
+    );
+    if (!session) {
+      const now = new Date();
+      const handshakeKey = `HK-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const autoUnlocked = !(exam.requiresHandshake && policy.requireProctorHandshake);
+      session = {
+        id: newId('ses'),
+        examId: exam.id,
+        studentId: req.user!.id,
+        handshakeKey,
+        status: autoUnlocked ? 'in_progress' : 'waiting_handshake',
+        cameraActive: Boolean(req.body.cameraActive ?? false),
+        lastHeartbeatAt: now.toISOString(),
+        lastFrameLabel: req.body.cameraActive ? 'Webcam check-in reported' : 'Heartbeat only (no camera)',
+        currentQuestionIndex: 0,
+        totalQuestions: examQuestions.length,
+        answeredCount: 0,
+        timeRemainingSeconds: exam.durationMinutes * 60,
+        expiresAt: autoUnlocked ? new Date(now.getTime() + exam.durationMinutes * 60_000).toISOString() : undefined,
+        riskScore: 0,
+        trustScore: 100,
+        flags: [],
+        draftAnswers: {},
+        draftRevision: 0,
+        flaggedQuestionIds: [],
+        warningsFromTeacher: [],
+        startedAt: now.toISOString(),
+        submittedAt: null,
+      };
+      state.sessions.unshift(session);
+      saveState();
+    }
+
+    updatePresence(req.user!, session.status === 'in_progress' ? 'in_exam' : 'online', session.id, exam.id);
+    const target = {
+      targetUserId: session.studentId,
+      targetExamOwnerId: exam.teacherId,
+      targetRoles: ['admin', 'super_admin'] as const,
+      targetInstitutionId: examInstId || null,
+      targetDepartmentId: exam.departmentId || null,
     };
-    state.sessions.unshift(session);
-    saveState();
+    broadcastEvent(
+      'PROCTOR_KEY_REGISTERED',
+      {
+        session,
+        studentName: req.user!.fullName,
+        examTitle: exam.title,
+      },
+      { ...target, targetRoles: [...target.targetRoles] }
+    );
+    emitAudit(
+      req.user!,
+      'PROCTOR_KEY_REGISTERED',
+      'ExamSession',
+      session.id,
+      `${req.user!.fullName} registered key ${session.handshakeKey} for ${exam.title}.`,
+      { examId: exam.id, handshakeKey: session.handshakeKey },
+      req.ip,
+      { institutionId: examInstId || null, departmentId: exam.departmentId || null }
+    );
+    emitNotification({
+      targetRole: 'teacher',
+      targetUserId: exam.teacherId,
+      institutionId: examInstId || null,
+      departmentId: exam.departmentId || null,
+      title: 'Proctor Handshake Waiting',
+      message: `${req.user!.fullName} (${req.user!.institutionalId}) entered ${exam.title} (Key ${session.handshakeKey}).`,
+      severity: 'warning',
+    });
+
+    res.json({ session, serverNow: new Date().toISOString() });
   }
-
-  updatePresence(req.user!, session.status === 'in_progress' ? 'in_exam' : 'online', session.id, exam.id);
-  broadcastEvent('PROCTOR_KEY_REGISTERED', {
-    session,
-    studentName: req.user!.fullName,
-    examTitle: exam.title,
-  });
-  emitAudit(
-    req.user!,
-    'PROCTOR_KEY_REGISTERED',
-    'ExamSession',
-    session.id,
-    `${req.user!.fullName} registered key ${session.handshakeKey} for ${exam.title}.`,
-    { examId: exam.id, handshakeKey: session.handshakeKey },
-    req.ip
-  );
-  emitNotification({
-    targetRole: 'teacher',
-    targetUserId: exam.teacherId,
-    title: 'Proctor Handshake Waiting',
-    message: `${req.user!.fullName} (${req.user!.institutionalId}) entered ${exam.title} (Key ${session.handshakeKey}).`,
-    severity: 'warning',
-  });
-
-  res.json({ session, serverNow: new Date().toISOString() });
-});
+);
 
 // Heartbeat with server-authoritative remaining seconds
 const heartbeatSchema = z.object({
@@ -169,33 +242,51 @@ const heartbeatSchema = z.object({
   frameLabel: z.string().max(120).optional(),
 });
 
-studentRouter.post('/sessions/:id/heartbeat', writeLimiter, requireAuth, validateBody(heartbeatSchema), (req: AuthedRequest, res) => {
+studentRouter.post('/sessions/:id/heartbeat', requireAuth, writeLimiter, validateBody(heartbeatSchema), (req: AuthedRequest, res) => {
   const state = getState();
   const session = state.sessions.find((s) => s.id === String(req.params.id));
   if (!session) {
     sendError(res, 404, 'SESSION_NOT_FOUND', 'Session not found.');
     return;
   }
-  if (session.studentId !== req.user!.id && !['teacher', 'admin', 'super_admin'].includes(req.user!.role)) {
+  if (session.studentId !== req.user!.id && !canManageSession(state, req.user!, session)) {
     sendError(res, 403, 'FORBIDDEN', 'Cannot send heartbeats for another student session.');
     return;
   }
+  if (session.status === 'submitted' || session.status === 'force_ended') {
+    sendError(res, 409, 'SESSION_LOCKED', 'Session has already ended.');
+    return;
+  }
+  const exam = state.exams.find((e) => e.id === session.examId);
+  const instId = getInstitutionIdForSession(state, session);
   const nowMs = Date.now();
   session.lastHeartbeatAt = new Date(nowMs).toISOString();
   session.cameraActive = Boolean(req.body.cameraActive ?? session.cameraActive);
-  session.lastFrameLabel = req.body.frameLabel || 'Camera heartbeat active · Face centered';
+  session.lastFrameLabel = req.body.frameLabel || 'Heartbeat received';
   session.timeRemainingSeconds = computeSessionRemainingSeconds(session, nowMs);
-  saveState();
+  saveSessionHeartbeat(session);
 
-  updatePresence(req.user!, session.status === 'submitted' ? 'online' : 'in_exam', session.id, session.examId);
-  broadcastEvent('STUDENT_FRAME_SUBMITTED', {
-    sessionId: session.id,
-    lastHeartbeatAt: session.lastHeartbeatAt,
-    lastFrameLabel: session.lastFrameLabel,
-    cameraActive: session.cameraActive,
-    timeRemainingSeconds: session.timeRemainingSeconds,
-    serverNow: new Date(nowMs).toISOString(),
-  });
+  const presenceState =
+    session.status === 'in_progress' || session.status === 'flagged' ? 'in_exam' : 'online';
+  updatePresence(req.user!, presenceState, session.id, session.examId);
+  broadcastEvent(
+    'STUDENT_FRAME_SUBMITTED',
+    {
+      sessionId: session.id,
+      lastHeartbeatAt: session.lastHeartbeatAt,
+      lastFrameLabel: session.lastFrameLabel,
+      cameraActive: session.cameraActive,
+      timeRemainingSeconds: session.timeRemainingSeconds,
+      serverNow: new Date(nowMs).toISOString(),
+    },
+    {
+      targetUserId: session.studentId,
+      targetExamOwnerId: exam?.teacherId ?? null,
+      targetRoles: ['admin', 'super_admin'],
+      targetInstitutionId: instId || null,
+      targetDepartmentId: exam?.departmentId || null,
+    }
+  );
   res.json({ ok: true, timeRemainingSeconds: session.timeRemainingSeconds, serverNow: new Date(nowMs).toISOString() });
 });
 
@@ -204,16 +295,17 @@ const progressSchema = z.object({
   currentQuestionIndex: z.number().int().min(0).max(500).optional(),
   draftAnswers: z.record(z.string(), z.string().max(20000)).optional(),
   flaggedQuestionIds: z.array(z.string()).max(200).optional(),
+  clientRevision: z.number().int().min(0).max(1_000_000).optional(),
 });
 
-studentRouter.post('/sessions/:id/progress', writeLimiter, requireAuth, validateBody(progressSchema), (req: AuthedRequest, res) => {
+studentRouter.post('/sessions/:id/progress', requireAuth, writeLimiter, validateBody(progressSchema), (req: AuthedRequest, res) => {
   const state = getState();
   const session = state.sessions.find((s) => s.id === String(req.params.id));
   if (!session) {
     sendError(res, 404, 'SESSION_NOT_FOUND', 'Session not found.');
     return;
   }
-  if (session.studentId !== req.user!.id && !['teacher', 'admin', 'super_admin'].includes(req.user!.role)) {
+  if (session.studentId !== req.user!.id && !canManageSession(state, req.user!, session)) {
     sendError(res, 403, 'FORBIDDEN', 'Cannot modify another student session.');
     return;
   }
@@ -222,7 +314,16 @@ studentRouter.post('/sessions/:id/progress', writeLimiter, requireAuth, validate
     return;
   }
 
-  // Enforce server-authoritative deadline + grace period
+  const exam = state.exams.find((e) => e.id === session.examId);
+  const instId = getInstitutionIdForSession(state, session);
+  const sessionTarget = {
+    targetUserId: session.studentId,
+    targetExamOwnerId: exam?.teacherId ?? null,
+    targetRoles: ['admin', 'super_admin'] as ('admin' | 'super_admin')[],
+    targetInstitutionId: instId || null,
+    targetDepartmentId: exam?.departmentId || null,
+  };
+
   if (isSessionExpired(session)) {
     const submission = finalizeSubmissionFromSession(
       session.id,
@@ -232,9 +333,41 @@ studentRouter.post('/sessions/:id/progress', writeLimiter, requireAuth, validate
       false,
       'Automatically submitted when the server-verified exam timer expired.'
     );
-    broadcastEvent('EXAM_STREAM_EVENT', { eventType: 'submitted', sessionId: session.id, session, submission });
+    broadcastEvent(
+      'EXAM_STREAM_EVENT',
+      { eventType: 'submitted', sessionId: session.id, session, submission },
+      sessionTarget
+    );
     sendError(res, 410, 'EXAM_EXPIRED', 'Exam timer expired. Your saved answers were automatically submitted.', {
       submission,
+    });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  const currentRevision = session.draftRevision ?? 0;
+  const clientRevision = req.body.clientRevision;
+
+  // Reject stale out-of-order saves so older network retries never overwrite newer answers
+  if (clientRevision !== undefined && clientRevision < currentRevision) {
+    res.json({
+      session,
+      draftRevision: currentRevision,
+      ignoredStale: true,
+      savedAt: nowIso,
+      serverNow: nowIso,
+    });
+    return;
+  }
+
+  // Exact retry of an already-applied revision is an idempotent no-op
+  if (clientRevision !== undefined && currentRevision > 0 && clientRevision === currentRevision) {
+    res.json({
+      session,
+      draftRevision: currentRevision,
+      ignoredStale: false,
+      savedAt: nowIso,
+      serverNow: nowIso,
     });
     return;
   }
@@ -249,16 +382,27 @@ studentRouter.post('/sessions/:id/progress', writeLimiter, requireAuth, validate
   if (req.body.flaggedQuestionIds) {
     session.flaggedQuestionIds = req.body.flaggedQuestionIds;
   }
+  session.draftRevision = clientRevision !== undefined ? clientRevision : currentRevision + 1;
   session.timeRemainingSeconds = computeSessionRemainingSeconds(session);
-  saveState();
+  saveSessionProgress(session);
 
-  broadcastEvent('EXAM_STREAM_EVENT', {
-    eventType: 'progress',
-    sessionId: session.id,
+  broadcastEvent(
+    'EXAM_STREAM_EVENT',
+    {
+      eventType: 'progress',
+      sessionId: session.id,
+      session,
+      serverNow: nowIso,
+    },
+    sessionTarget
+  );
+  res.json({
     session,
-    serverNow: new Date().toISOString(),
+    draftRevision: session.draftRevision,
+    ignoredStale: false,
+    savedAt: nowIso,
+    serverNow: nowIso,
   });
-  res.json({ session, savedAt: new Date().toISOString(), serverNow: new Date().toISOString() });
 });
 
 // Single or batched integrity flags (validated, classified, de-duplicated server-side)
@@ -273,14 +417,14 @@ const flagPayloadSchema = z.union([
   z.object({ events: z.array(flagItemSchema).min(1).max(10) }),
 ]);
 
-studentRouter.post('/sessions/:id/flag', writeLimiter, requireAuth, validateBody(flagPayloadSchema), (req: AuthedRequest, res) => {
+studentRouter.post('/sessions/:id/flag', requireAuth, writeLimiter, validateBody(flagPayloadSchema), (req: AuthedRequest, res) => {
   const state = getState();
   const session = state.sessions.find((s) => s.id === String(req.params.id));
   if (!session) {
     sendError(res, 404, 'SESSION_NOT_FOUND', 'Session not found.');
     return;
   }
-  if (session.studentId !== req.user!.id && !['teacher', 'admin', 'super_admin'].includes(req.user!.role)) {
+  if (session.studentId !== req.user!.id && !canManageSession(state, req.user!, session)) {
     sendError(res, 403, 'FORBIDDEN', 'Cannot record flags on another student session.');
     return;
   }
@@ -296,15 +440,28 @@ studentRouter.post('/sessions/:id/flag', writeLimiter, requireAuth, validateBody
   if (result.accepted.length > 0) {
     const exam = state.exams.find((e) => e.id === session.examId);
     const student = state.users.find((u) => u.id === session.studentId);
+    const instId = getInstitutionIdForSession(state, session);
+    const policy = getPolicyForInstitution(state, instId);
     const latest = result.accepted[0];
+    const sessionTarget = {
+      targetUserId: session.studentId,
+      targetExamOwnerId: exam?.teacherId ?? null,
+      targetRoles: ['admin', 'super_admin'] as ('admin' | 'super_admin')[],
+      targetInstitutionId: instId || null,
+      targetDepartmentId: exam?.departmentId || null,
+    };
 
-    broadcastEvent('EXAM_STREAM_EVENT', {
-      eventType: 'flag',
-      sessionId: session.id,
-      session,
-      flag: latest,
-      flags: result.accepted,
-    });
+    broadcastEvent(
+      'EXAM_STREAM_EVENT',
+      {
+        eventType: 'flag',
+        sessionId: session.id,
+        session,
+        flag: latest,
+        flags: result.accepted,
+      },
+      sessionTarget
+    );
     emitAudit(
       student || req.user!,
       'EXAM_FLAG_RECORDED',
@@ -312,11 +469,14 @@ studentRouter.post('/sessions/:id/flag', writeLimiter, requireAuth, validateBody
       session.id,
       `${student?.fullName || 'Student'} triggered ${latest.type} (${latest.severity}): ${latest.message}`,
       { flagType: latest.type, severity: latest.severity, trustScore: session.trustScore, riskScore: session.riskScore },
-      req.ip
+      req.ip,
+      { institutionId: instId || null, departmentId: exam?.departmentId || null }
     );
     emitNotification({
       targetRole: 'teacher',
       targetUserId: exam?.teacherId ?? null,
+      institutionId: instId || null,
+      departmentId: exam?.departmentId || null,
       title: latest.severity === 'critical' ? 'Critical Integrity Signal' : 'Integrity Flag Recorded',
       message: `${student?.fullName || 'Student'}: ${latest.message} (Risk ${session.riskScore}%).`,
       severity: latest.severity === 'critical' ? 'critical' : 'warning',
@@ -326,8 +486,8 @@ studentRouter.post('/sessions/:id/flag', writeLimiter, requireAuth, validateBody
       (f) => f.type === 'tab_switch' || f.severity === 'critical'
     ).length;
     if (
-      state.policy.autoSubmitOnViolationLimit &&
-      criticalCount >= state.policy.maxTabSwitches &&
+      policy.autoSubmitOnViolationLimit &&
+      criticalCount >= policy.maxTabSwitches &&
       session.status !== 'submitted' &&
       session.status !== 'force_ended'
     ) {
@@ -343,26 +503,33 @@ studentRouter.post('/sessions/:id/flag', writeLimiter, requireAuth, validateBody
       if (student) {
         updatePresence(student, 'online', null, null);
       }
-      broadcastEvent('SESSION_FORCE_ENDED', {
-        sessionId: session.id,
-        session,
-        submission,
-        reason,
-      });
+      broadcastEvent(
+        'SESSION_FORCE_ENDED',
+        {
+          sessionId: session.id,
+          session,
+          submission,
+          reason,
+        },
+        sessionTarget
+      );
       emitAudit(
         student || req.user!,
         'SESSION_AUTO_SUBMITTED',
         'ExamSession',
         session.id,
-        `${student?.fullName || 'Student'} reached the violation limit (${criticalCount}/${state.policy.maxTabSwitches}) and was auto-submitted.`,
-        { criticalCount, maxTabSwitches: state.policy.maxTabSwitches, receiptCode: submission.receiptCode },
-        req.ip
+        `${student?.fullName || 'Student'} reached the violation limit (${criticalCount}/${policy.maxTabSwitches}) and was auto-submitted.`,
+        { criticalCount, maxTabSwitches: policy.maxTabSwitches, receiptCode: submission.receiptCode },
+        req.ip,
+        { institutionId: instId || null, departmentId: exam?.departmentId || null }
       );
       emitNotification({
         targetRole: 'teacher',
         targetUserId: exam?.teacherId ?? null,
+        institutionId: instId || null,
+        departmentId: exam?.departmentId || null,
         title: 'Session Auto-Submitted (Violation Limit)',
-        message: `${student?.fullName || 'Student'} reached ${criticalCount}/${state.policy.maxTabSwitches} critical flags in ${exam?.title || 'exam'}.`,
+        message: `${student?.fullName || 'Student'} reached ${criticalCount}/${policy.maxTabSwitches} critical flags in ${exam?.title || 'exam'}.`,
         severity: 'critical',
       });
       res.json({
@@ -391,15 +558,19 @@ const submitSchema = z.object({
   answers: z.record(z.string(), z.string().max(20000)).optional(),
 });
 
-studentRouter.post('/sessions/:id/submit', writeLimiter, requireAuth, validateBody(submitSchema), (req: AuthedRequest, res) => {
+studentRouter.post('/sessions/:id/submit', requireAuth, writeLimiter, validateBody(submitSchema), (req: AuthedRequest, res) => {
   const state = getState();
   const session = state.sessions.find((s) => s.id === String(req.params.id));
   if (!session) {
     sendError(res, 404, 'SESSION_NOT_FOUND', 'Session not found.');
     return;
   }
-  if (session.studentId !== req.user!.id && !['teacher', 'admin', 'super_admin'].includes(req.user!.role)) {
+  if (session.studentId !== req.user!.id && !canManageSession(state, req.user!, session)) {
     sendError(res, 403, 'FORBIDDEN', 'Cannot submit another student session.');
+    return;
+  }
+  if (session.status === 'waiting_handshake') {
+    sendError(res, 409, 'SESSION_NOT_STARTED', 'Wait for proctor approval before submitting this exam.');
     return;
   }
   if (session.status === 'submitted' || session.status === 'force_ended') {
@@ -420,8 +591,19 @@ studentRouter.post('/sessions/:id/submit', writeLimiter, requireAuth, validateBo
     late ? 'Submitted after deadline; graded from last server-saved snapshot.' : undefined
   );
   const exam = state.exams.find((e) => e.id === session.examId);
+  const instId = getInstitutionIdForSession(state, session);
   updatePresence(req.user!, 'online', null, null);
-  broadcastEvent('EXAM_STREAM_EVENT', { eventType: 'submitted', sessionId: session.id, session, submission });
+  broadcastEvent(
+    'EXAM_STREAM_EVENT',
+    { eventType: 'submitted', sessionId: session.id, session, submission },
+    {
+      targetUserId: session.studentId,
+      targetExamOwnerId: exam?.teacherId ?? null,
+      targetRoles: ['admin', 'super_admin'],
+      targetInstitutionId: instId || null,
+      targetDepartmentId: exam?.departmentId || null,
+    }
+  );
   emitAudit(
     req.user!,
     'SUBMISSION_CREATED',
@@ -429,11 +611,14 @@ studentRouter.post('/sessions/:id/submit', writeLimiter, requireAuth, validateBo
     submission.id,
     `${req.user!.fullName} submitted ${exam?.title || 'exam'} (${submission.receiptCode}).`,
     { receiptCode: submission.receiptCode, late },
-    req.ip
+    req.ip,
+    { institutionId: instId || null, departmentId: exam?.departmentId || null }
   );
   emitNotification({
     targetRole: 'teacher',
     targetUserId: exam?.teacherId ?? null,
+    institutionId: instId || null,
+    departmentId: exam?.departmentId || null,
     title: submission.status === 'pending_review' ? 'New Submission Needs Grading' : 'Exam Completed',
     message: `${req.user!.fullName} submitted ${exam?.title || 'exam'} (${submission.receiptCode}).`,
     severity: submission.status === 'pending_review' ? 'warning' : 'success',
@@ -448,7 +633,7 @@ const ticketSchema = z.object({
   message: z.string().trim().min(5, 'Message must be at least 5 characters.').max(2000),
 });
 
-studentRouter.post('/tickets', writeLimiter, requireAuth, validateBody(ticketSchema), (req: AuthedRequest, res) => {
+studentRouter.post('/tickets', requireAuth, writeLimiter, validateBody(ticketSchema), (req: AuthedRequest, res) => {
   const state = getState();
   state.idCounters.ticket += 1;
   const ticket = {
@@ -468,11 +653,31 @@ studentRouter.post('/tickets', writeLimiter, requireAuth, validateBody(ticketSch
   saveState();
   emitNotification({
     targetRole: 'admin',
+    institutionId: req.user!.institutionId || null,
+    departmentId: req.user!.departmentId || null,
     title: `New Support Ticket ${ticket.ticketCode}`,
     message: `${req.user!.fullName}: ${ticket.subject}`,
     severity: 'info',
   });
-  emitAudit(req.user!, 'TICKET_CREATED', 'SupportTicket', ticket.id, `Opened ${ticket.ticketCode}: ${ticket.subject}`, {}, req.ip);
-  broadcastEvent('STATE_INVALIDATED', { scope: 'tickets' });
+  emitAudit(
+    req.user!,
+    'TICKET_CREATED',
+    'SupportTicket',
+    ticket.id,
+    `Opened ${ticket.ticketCode}: ${ticket.subject}`,
+    {},
+    req.ip,
+    { institutionId: req.user!.institutionId || null, departmentId: req.user!.departmentId || null }
+  );
+  broadcastEvent(
+    'STATE_INVALIDATED',
+    { scope: 'tickets' },
+    {
+      targetUserId: req.user!.id,
+      targetRoles: ['admin', 'super_admin'],
+      targetInstitutionId: req.user!.institutionId || null,
+      targetDepartmentId: req.user!.departmentId || null,
+    }
+  );
   res.status(201).json({ ticket });
 });

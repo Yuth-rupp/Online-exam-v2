@@ -7,7 +7,11 @@ import { getAppUrl, getPort, isDemoModeEnabled, isGeminiConfigured } from './ser
 import { logger } from './server/logger.ts';
 import { errorHandler } from './server/middleware/errors.ts';
 import { broadcastEvent, clearAllPresence } from './server/realtime.ts';
-import { getRepository, startDemoAutoResetScheduler } from './server/store.ts';
+import { getInstitutionIdForSession } from './server/services/access.ts';
+import { startDailyBackupScheduler } from './server/services/backupScheduler.ts';
+import { finalizeExpiredSessions } from './server/services/examEngine.ts';
+import { emitAudit } from './server/services/events.ts';
+import { getRepository, getState, startDemoAutoResetScheduler } from './server/store.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,9 +32,47 @@ async function startServer() {
   if (isDemoModeEnabled()) {
     startDemoAutoResetScheduler(() => {
       clearAllPresence();
-      broadcastEvent('STATE_INVALIDATED', { scope: 'demo_reset' });
+      broadcastEvent('STATE_INVALIDATED', { scope: 'demo_reset' }, { broadcastAllAuthenticated: true });
     });
   }
+
+  // Periodic server-side sweep to finalize abandoned expired exam sessions (including immediately on boot)
+  const runExpiredSweep = () => {
+    const finalized = finalizeExpiredSessions();
+    if (finalized.length === 0) return;
+    const state = getState();
+    for (const { session, submission } of finalized) {
+      const exam = state.exams.find((e) => e.id === session.examId);
+      const instId = getInstitutionIdForSession(state, session);
+      broadcastEvent(
+        'EXAM_STREAM_EVENT',
+        { eventType: 'submitted', sessionId: session.id, session, submission },
+        {
+          targetUserId: session.studentId,
+          targetExamOwnerId: exam?.teacherId ?? null,
+          targetRoles: ['admin', 'super_admin'],
+          targetInstitutionId: instId || null,
+          targetDepartmentId: exam?.departmentId || null,
+        }
+      );
+      emitAudit(
+        null,
+        'SESSION_EXPIRED_AUTO_SUBMITTED',
+        'ExamSession',
+        session.id,
+        `Automatically submitted expired exam session (${submission.receiptCode}).`,
+        { examId: session.examId, receiptCode: submission.receiptCode },
+        'system',
+        { institutionId: instId || null, departmentId: exam?.departmentId || null }
+      );
+    }
+  };
+  runExpiredSweep();
+  const sweepTimer = setInterval(runExpiredSweep, 30_000);
+  sweepTimer.unref();
+
+  // Automatic daily SQLite backup snapshot with retention pruning
+  startDailyBackupScheduler();
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

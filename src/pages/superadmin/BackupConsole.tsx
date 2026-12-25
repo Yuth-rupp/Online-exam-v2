@@ -98,7 +98,7 @@ export function BackupConsole() {
     if (confirmText.trim().toUpperCase() !== 'RESTORE') {
       pushToast({
         title: 'Confirmation Required',
-        message: 'Type RESTORE to confirm disaster recovery drill.',
+        message: 'Type RESTORE to run checksum and SQLite integrity verification.',
         severity: 'warning',
       });
       return;
@@ -107,13 +107,19 @@ export function BackupConsole() {
       await apiRequest(`/api/backups/${restoreTarget.id}/restore`, { method: 'POST' }, token);
       setRestoreTarget(null);
       setConfirmText('');
+      await refreshState();
       pushToast({
-        title: 'Restore Verification Started',
-        message: `Checking ${restoreTarget.label}...`,
+        title: 'Integrity Verification Started',
+        message: `Checking SHA-256 checksum and SQLite integrity for ${restoreTarget.label}...`,
         severity: 'info',
       });
-    } catch {
-      pushToast({ title: 'Failed', message: 'Unable to trigger restore.', severity: 'critical' });
+    } catch (err) {
+      await refreshState();
+      pushToast({
+        title: 'Verification Failed',
+        message: err instanceof Error ? err.message : 'Unable to verify backup archive.',
+        severity: 'critical',
+      });
     }
   };
 
@@ -281,8 +287,8 @@ export function BackupConsole() {
         {restoreTarget && (
           <div className="space-y-4">
             <p className="text-xs text-[var(--muted)] leading-relaxed">
-              Type <span className="font-mono font-bold text-[var(--ink)]">RESTORE</span> to verify
-              snapshot &ldquo;{restoreTarget.label}&rdquo; ({restoreTarget.checksum}).
+              Type <span className="font-mono font-bold text-[var(--ink)]">RESTORE</span> to run a real
+              SHA-256 checksum and SQLite integrity check on &ldquo;{restoreTarget.label}&rdquo; ({restoreTarget.checksum}).
             </p>
             <input
               value={confirmText}

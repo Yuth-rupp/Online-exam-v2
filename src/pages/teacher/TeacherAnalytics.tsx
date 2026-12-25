@@ -76,7 +76,7 @@ export function TeacherAnalytics() {
         for (const sub of subs) {
           if (sub.answers && q.id in sub.answers) {
             attempts += 1;
-            if (String(sub.answers[q.id] || '').trim() === q.correctAnswer.trim()) {
+            if (q.correctAnswer !== undefined && String(sub.answers[q.id] || '').trim() === q.correctAnswer.trim()) {
               correct += 1;
             }
           }

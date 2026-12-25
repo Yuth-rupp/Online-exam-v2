@@ -47,6 +47,7 @@ export function createEmptyState(): AppState {
       requireProctorHandshake: true,
       autoSubmitOnViolationLimit: false,
     },
+    policiesByInstitution: {},
     globalSettings: {
       platformName: 'ExamShield Pro',
       maintenanceMode: false,
@@ -643,7 +644,7 @@ export function createSeedState(demoPassword = getSeedDemoPassword()): AppState 
         status: 'in_progress',
         cameraActive: true,
         lastHeartbeatAt: isoAgo(0.2),
-        lastFrameLabel: 'Camera feed nominal · Face centered',
+        lastFrameLabel: 'Browser heartbeat active (camera toggled on)',
         currentQuestionIndex: 3,
         totalQuestions: 5,
         answeredCount: 3,
@@ -955,6 +956,7 @@ export function createSeedState(demoPassword = getSeedDemoPassword()): AppState 
       requireProctorHandshake: true,
       autoSubmitOnViolationLimit: false,
     },
+    policiesByInstitution: {},
     globalSettings: {
       platformName: 'ExamShield Pro',
       maintenanceMode: false,

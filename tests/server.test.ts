@@ -61,6 +61,29 @@ async function ensureRoleToken(role: 'student' | 'teacher' | 'admin' | 'super_ad
     return tokens.admin;
   }
 
+  if (role === 'teacher') {
+    const superToken = await ensureRoleToken('super_admin');
+    const createRes = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        firstName: 'Teacher',
+        lastName: 'User',
+        email: 'teacher@test.edu',
+        password: 'Password123',
+        role: 'teacher',
+        mustChangePassword: false,
+      });
+    expect(createRes.status).toBe(201);
+    const loginRes = await request(app).post('/api/auth/login').send({
+      email: 'teacher@test.edu',
+      password: 'Password123',
+    });
+    expect(loginRes.status).toBe(200);
+    tokens.teacher = loginRes.body.token as string;
+    return tokens.teacher;
+  }
+
   const regRes = await request(app).post('/api/auth/register').send({
     firstName: role[0].toUpperCase() + role.slice(1),
     lastName: 'User',
@@ -373,6 +396,69 @@ describe('ExamShield Pro Clean-Slate Real-Data API & Security', () => {
 
   it('enforces server-authoritative exam timers and deduplicates integrity flags', () => {
     const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const state = getState();
+    state.institutions.push({
+      id: 'inst-unit',
+      name: 'Unit Institute',
+      code: 'UNIT',
+      domain: 'unit.edu',
+      createdAt: nowIso,
+    });
+    state.departments.push({
+      id: 'dept-unit',
+      institutionId: 'inst-unit',
+      name: 'CS',
+      code: 'CS',
+      createdAt: nowIso,
+    });
+    state.users.push({
+      id: 'usr-unit',
+      firstName: 'Unit',
+      lastName: 'Student',
+      fullName: 'Unit Student',
+      email: 'unit@unit.edu',
+      passwordHash: 'unused-unit-hash',
+      role: 'student',
+      institutionalId: 'STU-UNIT-001',
+      institutionId: 'inst-unit',
+      departmentId: 'dept-unit',
+      assignedDepartmentIds: [],
+      status: 'active',
+      mustChangePassword: false,
+      telegramUsername: '',
+      avatarKey: 'student',
+      avatarUrl: null,
+      lastLoginAt: nowIso,
+      createdAt: nowIso,
+    });
+    state.courses.push({
+      id: 'crs-unit',
+      code: 'UNIT101',
+      title: 'Unit Course',
+      departmentId: 'dept-unit',
+      teacherId: 'usr-unit',
+      term: 'Fall 2026',
+      enrolledStudentIds: ['usr-unit'],
+      createdAt: nowIso,
+    });
+    state.exams.push({
+      id: 'exm-unit',
+      courseId: 'crs-unit',
+      departmentId: 'dept-unit',
+      teacherId: 'usr-unit',
+      title: 'Unit Exam',
+      description: 'Unit test exam',
+      accessCode: 'UNIT01',
+      durationMinutes: 10,
+      passingPercent: 60,
+      status: 'live',
+      requiresHandshake: false,
+      shuffleQuestions: false,
+      startsAt: nowIso,
+      endsAt: new Date(now + 600_000).toISOString(),
+      createdAt: nowIso,
+    });
     const session = {
       id: 'ses-unit',
       examId: 'exm-unit',
@@ -380,7 +466,7 @@ describe('ExamShield Pro Clean-Slate Real-Data API & Security', () => {
       handshakeKey: 'HK-1234',
       status: 'in_progress' as const,
       cameraActive: true,
-      lastHeartbeatAt: new Date(now).toISOString(),
+      lastHeartbeatAt: nowIso,
       lastFrameLabel: 'Nominal',
       currentQuestionIndex: 0,
       totalQuestions: 1,
@@ -391,11 +477,14 @@ describe('ExamShield Pro Clean-Slate Real-Data API & Security', () => {
       trustScore: 100,
       flags: [],
       draftAnswers: {},
+      draftRevision: 0,
       flaggedQuestionIds: [],
       warningsFromTeacher: [],
-      startedAt: new Date(now).toISOString(),
+      startedAt: nowIso,
       submittedAt: null,
     };
+    state.sessions.push(session);
+    saveState();
 
     expect(computeSessionRemainingSeconds(session, now)).toBe(120);
     expect(isSessionExpired(session, now)).toBe(false);

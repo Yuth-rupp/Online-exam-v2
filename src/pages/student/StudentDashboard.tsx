@@ -64,17 +64,36 @@ export function StudentDashboard() {
       await apiRequest(`/api/exams/${examId}/toggle-hidden`, { method: 'POST' }, token);
       await refreshState();
       pushToast({ title: 'Dashboard Updated', message: 'Exam visibility preference saved.', severity: 'info' });
-    } catch {
-      pushToast({ title: 'Update Failed', message: 'Could not update preference.', severity: 'critical' });
+    } catch (err) {
+      pushToast({
+        title: 'Update Failed',
+        message: err instanceof Error ? err.message : 'Could not update preference.',
+        severity: 'critical',
+      });
     }
   };
 
   const handleQuickJoin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!data) return;
-    const match = data.exams.find((ex) => ex.accessCode.toUpperCase() === quickCode.trim().toUpperCase());
+    const query = quickCode.trim().toLowerCase();
+    if (!query) {
+      setActivePage('student-exams');
+      return;
+    }
+    const match = data.exams.find((ex) => {
+      const course = data.courses.find((c) => c.id === ex.courseId);
+      return (
+        ex.title.toLowerCase().includes(query) ||
+        (course?.code.toLowerCase().includes(query) ?? false)
+      );
+    });
     if (!match) {
-      pushToast({ title: 'Code Not Found', message: 'No published exam matches that access code.', severity: 'warning' });
+      pushToast({
+        title: 'Exam Not Found',
+        message: 'No visible exam matched that title or course code.',
+        severity: 'warning',
+      });
       return;
     }
     setActiveExamId(match.id);
@@ -112,14 +131,14 @@ export function StudentDashboard() {
             />
             <input
               value={quickCode}
-              onChange={(e) => setQuickCode(e.target.value.toUpperCase())}
-              placeholder="Exam access code"
-              aria-label="Exam access code"
-              className="field-input pl-9 pr-3 py-2 text-xs font-mono uppercase w-44"
+              onChange={(e) => setQuickCode(e.target.value)}
+              placeholder="Find exam or course"
+              aria-label="Find exam or course"
+              className="field-input pl-9 pr-3 py-2 text-xs w-44"
             />
           </div>
           <Button type="submit" size="sm">
-            Join Exam
+            Open Lobby
           </Button>
         </form>
       </div>
@@ -168,7 +187,7 @@ export function StudentDashboard() {
                   {nextUpExam.status === 'live' ? 'Live Now' : 'Next Up'}
                 </Badge>
                 <span className="text-xs font-mono text-[var(--muted)] tabular-nums">
-                  {nextUpCourse?.code || 'EXAM'} · {nextUpExam.durationMinutes} min · Code {nextUpExam.accessCode}
+                  {nextUpCourse?.code || 'EXAM'} · {nextUpExam.durationMinutes} min · {nextUpExam.requiresHandshake ? 'Proctor check-in' : 'Direct entry'}
                 </span>
               </div>
               <h2 className="text-xl font-extrabold font-display text-[var(--ink)] tracking-tight">
@@ -255,7 +274,7 @@ export function StudentDashboard() {
                     <th className="py-3 px-4">Assessment</th>
                     <th className="py-3 px-4">Course</th>
                     <th className="py-3 px-4">Window</th>
-                    <th className="py-3 px-4">Code</th>
+                    <th className="py-3 px-4">Entry</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Action</th>
                   </tr>
@@ -283,8 +302,8 @@ export function StudentDashboard() {
                         <td className="py-3 px-4 text-[var(--muted)] whitespace-nowrap">
                           {formatDateTime(exam.startsAt)}
                         </td>
-                        <td className="py-3 px-4 font-mono font-semibold text-[var(--ink)]">
-                          {exam.accessCode}
+                        <td className="py-3 px-4 text-[var(--muted)]">
+                          {exam.requiresHandshake ? 'Proctor check-in' : 'Direct entry'}
                         </td>
                         <td className="py-3 px-4">
                           {exam.status === 'live' ? (

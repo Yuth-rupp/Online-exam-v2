@@ -204,7 +204,7 @@ export function GlobalSettings() {
 
         <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
           {[
-            { key: 'publicRegistrationEnabled', label: 'Allow public registration for Student and Teacher accounts' },
+            { key: 'publicRegistrationEnabled', label: 'Allow public self-registration for Student accounts' },
             { key: 'maintenanceMode', label: 'Enable Maintenance Mode banner for non-admin roles' },
             { key: 'emailAlertsEnabled', label: 'Email notification dispatch channel' },
             { key: 'telegramAlertsEnabled', label: 'Telegram bot alert dispatch channel' },
