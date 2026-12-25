@@ -72,7 +72,7 @@ export function TopHeader({
   }[connectionStatus];
 
   return (
-    <header className="no-print sticky top-0 z-20 h-[60px] bg-[var(--surface)] border-b border-[var(--border)] px-4 lg:px-6 flex items-center justify-between gap-4">
+    <header className="no-print sticky top-0 z-20 h-[60px] glass-surface border-b border-[var(--border)] px-4 lg:px-6 flex items-center justify-between gap-4">
       {/* Left: Mobile Menu + Breadcrumb / Current Page Title */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -99,7 +99,7 @@ export function TopHeader({
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          className="inline-flex items-center gap-2 px-3 h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/70 hover:bg-[var(--surface-2)] text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-2 px-3 h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/75 hover:bg-[var(--surface-2)] text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer transition-colors whitespace-nowrap"
           aria-label="Open quick search"
         >
           <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -112,12 +112,17 @@ export function TopHeader({
         <div
           role="status"
           aria-live="polite"
-          className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full text-[11px] font-semibold whitespace-nowrap ${connectionMeta.className}`}
+          className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full text-[11px] font-bold whitespace-nowrap ${connectionMeta.className}`}
         >
           {connectionStatus === 'offline' ? (
             <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
           ) : (
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${connectionMeta.dot}`} aria-hidden="true" />
+            <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
+              {connectionStatus === 'live' && (
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0F172A] opacity-40" />
+              )}
+              <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${connectionMeta.dot}`} />
+            </span>
           )}
           <span>{connectionMeta.label}</span>
         </div>

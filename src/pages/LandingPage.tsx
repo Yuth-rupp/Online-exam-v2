@@ -3,6 +3,7 @@ import { Moon, ShieldCheck, Sun } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DemoRolePanel } from '../components/DemoRolePanel';
 import { HeroSection } from '../components/landing/HeroSection';
+import { PlatformShowcase } from '../components/landing/PlatformShowcase';
 import { RolePreviewCards } from '../components/landing/RolePreviewCards';
 import { SetupWizardForm } from '../components/landing/SetupWizardForm';
 import {
@@ -41,33 +42,46 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col">
-      {/* Calm Top Navigation Bar */}
-      <header className="sticky top-0 z-20 h-[60px] px-6 border-b border-[var(--border)] bg-[var(--surface)] flex items-center">
-        <div className="max-w-6xl mx-auto w-full flex items-center justify-between gap-6">
+      {/* Glass Sticky Topbar */}
+      <header className="sticky top-0 z-30 h-[60px] px-4 sm:px-6 border-b border-[var(--border)] glass-surface flex items-center">
+        <div className="max-w-6xl mx-auto w-full flex items-center justify-between gap-4">
           <a
             href="#/"
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none"
           >
-            <span className="w-8 h-8 rounded-xl bg-[var(--brand)] text-white flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-xl bg-[var(--brand)] text-white flex items-center justify-center shrink-0 shadow-xs">
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
             </span>
             <span className="text-[15px] font-bold font-display tracking-tight text-[var(--ink)]">
               {authStatus?.platformName || 'ExamShield Pro'}
             </span>
+            <span className="px-1.5 py-0.5 rounded-md bg-[var(--brand-soft)] text-[var(--brand)] font-mono text-[10px] font-bold">
+              v2
+            </span>
           </a>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <a
-              href="#how-it-works"
-              className="text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] transition-colors whitespace-nowrap px-2 py-1"
-            >
-              Role Guide
-            </a>
+          <nav aria-label="Landing sections" className="hidden md:flex items-center gap-1">
+            {[
+              { href: '#preview', label: 'Preview' },
+              { href: '#roles', label: 'Roles' },
+              { href: '#how-it-works', label: 'How it works' },
+            ].map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)]/70 transition-colors whitespace-nowrap"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2.5 shrink-0">
             {demoModeEnabled && !needsSetup && (
               <a
                 href="#demo-accounts"
                 onClick={() => setTab('login')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C8F560] text-[#0F172A] text-[11px] font-semibold whitespace-nowrap hover:brightness-95 transition-all"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C8F560] text-[#0F172A] text-[11px] font-bold whitespace-nowrap hover:brightness-95 transition-all"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[#0F172A]" aria-hidden="true" />
                 Live Demo
@@ -81,19 +95,31 @@ export function LandingPage() {
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+            {!needsSetup && (
+              <a
+                href="#auth-panel"
+                onClick={() => setTab('login')}
+                className="hidden sm:inline-flex items-center justify-center px-3.5 py-2 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-semibold transition-colors press-lift"
+              >
+                Sign In
+              </a>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Vertically Centered Two-Column Hero & Auth Split (fits cleanly on 1366x768) */}
-      <main className="flex-1 flex items-center">
-        <div className="max-w-6xl mx-auto w-full px-6 py-8 lg:py-10 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          <div className="lg:col-span-6">
+      {/* Hero + Auth Above the Fold with Subtle Ambient Glow & Masked Dot Grid */}
+      <main className="relative flex-1 flex items-center overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 ambient-glow" aria-hidden="true" />
+        <div className="pointer-events-none absolute inset-0 hero-grid-bg opacity-70" aria-hidden="true" />
+
+        <div className="relative max-w-6xl mx-auto w-full px-4 sm:px-6 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          <div className="lg:col-span-7">
             <HeroSection needsSetup={needsSetup} />
           </div>
 
-          <div className="lg:col-span-6 w-full max-w-[460px] lg:ml-auto">
-            <div className="soft-card overflow-hidden">
+          <div id="auth-panel" className="lg:col-span-5 w-full max-w-[460px] lg:ml-auto">
+            <div className="soft-card shadow-[var(--elevated-shadow)] overflow-hidden">
               {needsSetup ? (
                 <SetupWizardForm
                   error={error}
@@ -226,9 +252,9 @@ export function LandingPage() {
                       onError={setError}
                       onSuccess={() =>
                         pushToast({
-                          title: 'Recovery Request Logged',
-                          message: 'An administrator can approve your request and issue a recovery code.',
-                          severity: 'info',
+                          title: 'Recovery Updated',
+                          message: 'Your password recovery action completed successfully.',
+                          severity: 'success',
                         })
                       }
                     />
@@ -240,6 +266,7 @@ export function LandingPage() {
         </div>
       </main>
 
+      <PlatformShowcase />
       <RolePreviewCards />
     </div>
   );

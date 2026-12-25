@@ -38,6 +38,29 @@ async function ensureRoleToken(role: 'student' | 'teacher' | 'admin' | 'super_ad
     return tokens.super_admin;
   }
 
+  if (role === 'admin') {
+    const superToken = await ensureRoleToken('super_admin');
+    const createRes = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        firstName: 'Admin',
+        lastName: 'User',
+        email: 'admin@test.edu',
+        password: 'Password123',
+        role: 'admin',
+        mustChangePassword: false,
+      });
+    expect(createRes.status).toBe(201);
+    const loginRes = await request(app).post('/api/auth/login').send({
+      email: 'admin@test.edu',
+      password: 'Password123',
+    });
+    expect(loginRes.status).toBe(200);
+    tokens.admin = loginRes.body.token as string;
+    return tokens.admin;
+  }
+
   const regRes = await request(app).post('/api/auth/register').send({
     firstName: role[0].toUpperCase() + role.slice(1),
     lastName: 'User',

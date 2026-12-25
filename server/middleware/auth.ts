@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getUserFromToken } from '../store.ts';
+import { getState, getUserFromToken } from '../store.ts';
 import type { UserRecord } from '../types.ts';
 import { sendError } from './errors.ts';
 import { demoSessionLimiter } from './rateLimit.ts';
@@ -67,5 +67,28 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
     return;
   }
 
+  next();
+}
+
+/**
+ * Blocks non-admin exam starts while globalSettings.maintenanceMode is active.
+ * Administrators and Super Admins retain full access to manage the platform.
+ */
+export function rejectDuringMaintenance(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const state = getState();
+  if (
+    state.globalSettings.maintenanceMode &&
+    req.user &&
+    req.user.role !== 'super_admin' &&
+    req.user.role !== 'admin'
+  ) {
+    sendError(
+      res,
+      503,
+      'MAINTENANCE_MODE',
+      'Platform is currently in scheduled maintenance mode. New exam sessions are temporarily paused.'
+    );
+    return;
+  }
   next();
 }

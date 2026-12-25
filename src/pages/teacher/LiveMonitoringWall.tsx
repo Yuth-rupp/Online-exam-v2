@@ -300,6 +300,7 @@ export function LiveMonitoringWall() {
         <div className="2xl:col-span-8 space-y-4">
           {sessions.length === 0 ? (
             <EmptyState
+              illustration="clean_audit"
               title="No sessions match this filter"
               description="Active student exam sessions and incoming handshake requests stream here automatically."
               action={
@@ -353,8 +354,8 @@ export function LiveMonitoringWall() {
                 return (
                   <article
                     key={session.id}
-                    className={`soft-card p-5 flex flex-col justify-between gap-4 transition-colors ${
-                      session.status === 'flagged' ? 'border-[#F43F5E]/45' : ''
+                    className={`bento-card p-5 flex flex-col justify-between gap-4 transition-all ${
+                      session.status === 'flagged' ? 'border-[#F43F5E]/50' : ''
                     }`}
                   >
                     <div className="space-y-4">
@@ -549,6 +550,27 @@ export function LiveMonitoringWall() {
         size="sm"
       >
         <form onSubmit={handleSendWarning} className="space-y-4">
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+              Quick Presets
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: 'Keep eyes on screen', text: 'Please keep your eyes centered on the exam screen.' },
+                { label: 'Return to fullscreen', text: 'Please return immediately to fullscreen exam focus.' },
+                { label: 'Final tab warning', text: 'Final warning: leaving this tab again may auto-submit your exam.' },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setWarningMsg(preset.text)}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] text-[var(--ink)] border border-[var(--border)] hover:border-[var(--brand)]/50 hover:text-[var(--brand)] transition-colors cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div>
             <label htmlFor="proctor-warning-text" className="block text-xs font-semibold text-[var(--ink)] mb-1.5">
               Warning Message
@@ -559,7 +581,7 @@ export function LiveMonitoringWall() {
               rows={3}
               value={warningMsg}
               onChange={(e) => setWarningMsg(e.target.value)}
-              className="field-input text-xs"
+              className="field-input px-3.5 py-2.5 text-xs"
             />
           </div>
           <div className="flex justify-end gap-2">

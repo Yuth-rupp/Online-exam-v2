@@ -3,6 +3,15 @@ import { ArrowRight, KeyRound, LogIn, LogOut, Moon, Search, Sun } from 'lucide-r
 import { useAuthSession } from '../context/AuthSessionContext';
 import { getRoutesForRole } from '../lib/routes';
 
+interface PaletteAction {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  icon: React.ReactNode;
+  run: () => void;
+}
+
 export function CommandPalette() {
   const {
     user,
@@ -15,33 +24,19 @@ export function CommandPalette() {
     logout,
   } = useAuthSession();
   const [query, setQuery] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (commandPaletteOpen) {
       setQuery('');
+      setSelectedIndex(0);
       window.setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [commandPaletteOpen]);
 
-  useEffect(() => {
-    if (!commandPaletteOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCommandPaletteOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commandPaletteOpen, setCommandPaletteOpen]);
-
   const actions = useMemo(() => {
-    const items: Array<{
-      id: string;
-      group: string;
-      label: string;
-      hint?: string;
-      icon: React.ReactNode;
-      run: () => void;
-    }> = [];
+    const items: PaletteAction[] = [];
 
     if (user) {
       for (const route of getRoutesForRole(user.role)) {
@@ -92,15 +87,53 @@ export function CommandPalette() {
     const q = query.trim().toLowerCase();
     if (!q) return items;
     return items.filter(
-      (item) => item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q)
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q) ||
+        (item.hint || '').toLowerCase().includes(q)
     );
   }, [user, query, darkMode, setActivePage, toggleDarkMode, openAuthModal, logout]);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!commandPaletteOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCommandPaletteOpen(false);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (actions.length ? (prev + 1) % actions.length : 0));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((prev) => (actions.length ? (prev - 1 + actions.length) % actions.length : 0));
+      } else if (e.key === 'Enter' && actions[selectedIndex]) {
+        e.preventDefault();
+        actions[selectedIndex].run();
+        setCommandPaletteOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [commandPaletteOpen, actions, selectedIndex, setCommandPaletteOpen]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, Array<{ action: PaletteAction; flatIndex: number }>>();
+    actions.forEach((action, flatIndex) => {
+      const list = map.get(action.group) || [];
+      list.push({ action, flatIndex });
+      map.set(action.group, list);
+    });
+    return Array.from(map.entries());
+  }, [actions]);
 
   if (!commandPaletteOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[80] bg-[#0B0D14]/70 flex items-start justify-center pt-[12vh] p-4"
+      className="fixed inset-0 z-[80] bg-[#0B0D14]/70 backdrop-blur-[2px] flex items-start justify-center pt-[12vh] p-4"
       onClick={() => setCommandPaletteOpen(false)}
     >
       <div
@@ -111,7 +144,7 @@ export function CommandPalette() {
         className="w-full max-w-lg bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-[var(--elevated-shadow)] overflow-hidden"
       >
         <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-[var(--border)]">
-          <Search className="w-4 h-4 text-[var(--muted)] shrink-0" aria-hidden="true" />
+          <Search className="w-4 h-4 text-[var(--brand)] shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             value={query}
@@ -125,28 +158,57 @@ export function CommandPalette() {
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2 space-y-0.5">
-          {actions.length === 0 ? (
+        <div className="max-h-80 overflow-y-auto p-2 space-y-3">
+          {grouped.length === 0 ? (
             <p className="p-6 text-center text-xs text-[var(--muted)]">No commands match “{query}”.</p>
           ) : (
-            actions.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  item.run();
-                  setCommandPaletteOpen(false);
-                }}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[40px] rounded-xl text-left text-xs hover:bg-[var(--brand-soft)] text-[var(--ink)] transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-[var(--brand)] shrink-0">{item.icon}</span>
-                  <span className="font-medium truncate">{item.label}</span>
-                </span>
-                <span className="text-[11px] text-[var(--muted)] shrink-0">{item.hint || item.group}</span>
-              </button>
+            grouped.map(([groupName, entries]) => (
+              <div key={groupName} className="space-y-0.5">
+                <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                  {groupName}
+                </p>
+                {entries.map(({ action, flatIndex }) => {
+                  const isActive = flatIndex === selectedIndex;
+                  return (
+                    <button
+                      key={action.id}
+                      type="button"
+                      onMouseEnter={() => setSelectedIndex(flatIndex)}
+                      onClick={() => {
+                        action.run();
+                        setCommandPaletteOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[40px] rounded-xl text-left text-xs transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[var(--brand-soft)] text-[var(--ink)]'
+                          : 'text-[var(--ink)] hover:bg-[var(--surface-2)]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-[var(--brand)] shrink-0">{action.icon}</span>
+                        <span className="font-medium truncate">{action.label}</span>
+                      </span>
+                      <span className="text-[11px] text-[var(--muted)] shrink-0">{action.hint || action.group}</span>
+                    </button>
+                  );
+                })}
+              </div>
             ))
           )}
+        </div>
+
+        <div className="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--surface-2)]/50 flex items-center justify-between text-[11px] text-[var(--muted)]">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px]">↑↓</kbd>
+              Navigate
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px]">↵</kbd>
+              Select
+            </span>
+          </div>
+          <span className="font-mono text-[10px]">⌘K Quick Actions</span>
         </div>
       </div>
     </div>

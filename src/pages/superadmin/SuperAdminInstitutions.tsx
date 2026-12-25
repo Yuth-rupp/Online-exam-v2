@@ -123,6 +123,7 @@ export function SuperAdminInstitutions() {
         {data.institutions.length === 0 ? (
           <div className="md:col-span-2">
             <EmptyState
+              illustration="no_exams"
               title="No institutions yet"
               description="Register your first institution to organize departments, exams, and faculty accounts."
               action={
@@ -136,9 +137,11 @@ export function SuperAdminInstitutions() {
           data.institutions.map((inst) => {
             const deptCount = data.departments.filter((d) => d.institutionId === inst.id).length;
             return (
-              <div key={inst.id} className="soft-card p-5 space-y-2">
+              <div key={inst.id} className="bento-card p-5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono font-bold text-[var(--brand)]">{inst.code}</span>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold bg-[var(--brand-soft)] text-[var(--brand)]">
+                    {inst.code}
+                  </span>
                   <div className="flex items-center gap-3">
                     <StatusText tone={inst.isActive ? 'emerald' : 'slate'}>
                       {inst.isActive ? 'ACTIVE' : 'PAUSED'}
@@ -157,7 +160,7 @@ export function SuperAdminInstitutions() {
                 </div>
                 <h2 className="text-base font-bold font-display text-[var(--ink)]">{inst.name}</h2>
                 <p className="text-xs text-[var(--muted)] font-mono">
-                  {inst.domain} · {inst.location} · {deptCount} departments
+                  {inst.domain} · {inst.location} · {deptCount} {deptCount === 1 ? 'department' : 'departments'}
                 </p>
               </div>
             );

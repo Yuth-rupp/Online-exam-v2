@@ -403,4 +403,189 @@ describe('Phase 1 Security Hardening Regression Tests', () => {
     expect(sanitizeCsvCell(-42)).toBe('-42');
     expect(escapeCsvCell('=HYPERLINK("a","b")')).toBe('"\'=HYPERLINK(""a"",""b"")"');
   });
+
+  it('blocks public self-registration for admin/super_admin roles', async () => {
+    await request(app).post('/api/auth/setup').send({
+      firstName: 'Root',
+      lastName: 'Admin',
+      email: 'root@univ.edu',
+      password: 'Password123',
+    });
+
+    for (const forbiddenRole of ['admin', 'super_admin']) {
+      const res = await request(app).post('/api/auth/register').send({
+        firstName: 'Esc',
+        lastName: 'User',
+        email: `${forbiddenRole}@univ.edu`,
+        password: 'Password123',
+        role: forbiddenRole,
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it('supports hidden exam unhide, reset code redemption, maintenance mode blocking, and violation auto-submit', async () => {
+    const setup = await request(app).post('/api/auth/setup').send({
+      firstName: 'Root',
+      lastName: 'Admin',
+      email: 'root@univ.edu',
+      password: 'Password123',
+    });
+    const superToken = setup.body.token as string;
+
+    const teacherReg = await request(app).post('/api/auth/register').send({
+      firstName: 'Prof',
+      lastName: 'Lee',
+      email: 'lee@univ.edu',
+      password: 'Password123',
+      role: 'teacher',
+    });
+    const teacherToken = teacherReg.body.token as string;
+
+    const studentReg = await request(app).post('/api/auth/register').send({
+      firstName: 'Sam',
+      lastName: 'Student',
+      email: 'sam@univ.edu',
+      password: 'Password123',
+      role: 'student',
+    });
+    const studentToken = studentReg.body.token as string;
+
+    // 1. Create course, question, and live exam
+    const courseRes = await request(app)
+      .post('/api/courses')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ code: 'CS201', title: 'Systems', term: 'Spring 2026' });
+    const courseId = courseRes.body.course.id as string;
+
+    const examRes = await request(app)
+      .post('/api/exams')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        courseId,
+        title: 'Systems Midterm',
+        accessCode: 'SYS201',
+        durationMinutes: 45,
+        passingPercent: 60,
+        status: 'live',
+        requiresHandshake: false,
+      });
+    const examId = examRes.body.exam.id as string;
+
+    await request(app)
+      .post('/api/questions')
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({
+        courseId,
+        examId,
+        type: 'mcq',
+        difficulty: 'Easy',
+        points: 10,
+        prompt: 'What is 2+2?',
+        options: ['3', '4', '5', '6'],
+        correctAnswer: '4',
+      });
+
+    // 2. Hide then unhide exam
+    const hideRes = await request(app)
+      .post(`/api/exams/${examId}/toggle-hidden`)
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(hideRes.status).toBe(200);
+    expect(hideRes.body.hiddenExamIds).toContain(examId);
+
+    const unhideRes = await request(app)
+      .post(`/api/exams/${examId}/unhide`)
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(unhideRes.status).toBe(200);
+    expect(unhideRes.body.hiddenExamIds).not.toContain(examId);
+
+    // 3. Maintenance mode blocks student exam start with 503 MAINTENANCE_MODE
+    await request(app)
+      .patch('/api/global-settings')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ maintenanceMode: true });
+
+    const blockedStart = await request(app)
+      .post('/api/sessions/register-key')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ examId, accessCode: 'SYS201' });
+    expect(blockedStart.status).toBe(503);
+    expect(blockedStart.body.error.code).toBe('MAINTENANCE_MODE');
+
+    await request(app)
+      .patch('/api/global-settings')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ maintenanceMode: false });
+
+    // 4. Enable autoSubmitOnViolationLimit with maxTabSwitches = 1 and trigger critical flag
+    await request(app)
+      .patch('/api/policy')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        requireProctorHandshake: false,
+        autoSubmitOnViolationLimit: true,
+        maxTabSwitches: 1,
+      });
+
+    const startRes = await request(app)
+      .post('/api/sessions/register-key')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ examId, accessCode: 'SYS201' });
+    expect(startRes.status).toBe(200);
+    const sessionId = startRes.body.session.id as string;
+
+    const flagRes = await request(app)
+      .post(`/api/sessions/${sessionId}/flag`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ type: 'tab_switch', message: 'Switched browser tab during exam' });
+    expect(flagRes.status).toBe(200);
+    expect(flagRes.body.autoSubmitted).toBe(true);
+    expect(flagRes.body.submission).toBeTruthy();
+    expect(flagRes.body.session.status).toBe('force_ended');
+
+    // 5. Complete Password Reset Redemption flow
+    const resetReq = await request(app).post('/api/auth/request-admin-reset').send({
+      email: 'sam@univ.edu',
+      reason: 'Forgot my campus password',
+    });
+    expect(resetReq.status).toBe(201);
+    const reqId = resetReq.body.request.id as string;
+
+    const approveRes = await request(app)
+      .patch(`/api/password-requests/${reqId}`)
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ status: 'approved' });
+    expect(approveRes.status).toBe(200);
+    const tempCode = approveRes.body.request.tempCode as string;
+    expect(tempCode).toMatch(/^TMP-/);
+
+    const redeemRes = await request(app).post('/api/auth/redeem-reset-code').send({
+      email: 'sam@univ.edu',
+      tempCode,
+      newPassword: 'NewPassword99',
+    });
+    expect(redeemRes.status).toBe(200);
+    expect(redeemRes.body.ok).toBe(true);
+
+    // Old token must be revoked
+    const oldTokenCheck = await request(app)
+      .get('/api/state')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(oldTokenCheck.status).toBe(401);
+
+    // Code cannot be reused
+    const reuseRes = await request(app).post('/api/auth/redeem-reset-code').send({
+      email: 'sam@univ.edu',
+      tempCode,
+      newPassword: 'AnotherPassword99',
+    });
+    expect(reuseRes.status).toBe(401);
+
+    // New password works for sign-in
+    const loginNew = await request(app).post('/api/auth/login').send({
+      email: 'sam@univ.edu',
+      password: 'NewPassword99',
+    });
+    expect(loginNew.status).toBe(200);
+  });
 });

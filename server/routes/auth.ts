@@ -352,7 +352,7 @@ const registerSchema = z.object({
   lastName: z.string().trim().min(1, 'Last name is required.').max(60),
   email: z.string().trim().email('Enter a valid email address.').max(120),
   password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
-  role: z.enum(['student', 'teacher', 'admin', 'super_admin']).optional(),
+  role: z.enum(['student', 'teacher']).optional(),
   institutionId: z.string().max(80).optional(),
   departmentId: z.string().max(80).optional(),
   telegramUsername: z.string().trim().max(60).optional(),
@@ -518,6 +518,85 @@ authRouter.post('/request-admin-reset', loginLimiter, validateBody(resetRequestS
   });
   broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' });
   res.status(201).json({ request: requestItem, emailDispatched: false });
+});
+
+const redeemResetCodeSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.').max(120),
+  tempCode: z.string().trim().min(4, 'Enter the temporary reset code.').max(32),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
+});
+
+function constantTimeCodeMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided.trim().toUpperCase(), 'utf8');
+  const b = Buffer.from(expected.trim().toUpperCase(), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+authRouter.post('/redeem-reset-code', loginLimiter, validateBody(redeemResetCodeSchema), (req, res) => {
+  const email = req.body.email.toLowerCase();
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+
+  const lockout = checkLoginLockout(email, clientIp);
+  if (lockout.locked) {
+    res.setHeader('Retry-After', String(lockout.retryAfterSeconds));
+    sendError(
+      res,
+      429,
+      'ACCOUNT_LOCKED',
+      `Too many failed attempts. Please wait ${lockout.retryAfterSeconds} second${lockout.retryAfterSeconds === 1 ? '' : 's'} and try again.`
+    );
+    return;
+  }
+
+  const policy = validatePasswordPolicy(req.body.newPassword);
+  if (!policy.ok) {
+    sendError(res, 400, 'WEAK_PASSWORD', policy.message);
+    return;
+  }
+
+  const state = getState();
+  const user = state.users.find((u) => u.email.toLowerCase() === email && u.status !== 'suspended');
+  const matchingRequest = state.passwordResetRequests.find(
+    (r) =>
+      r.adminEmail.toLowerCase() === email &&
+      r.status === 'approved' &&
+      Boolean(r.tempCode) &&
+      constantTimeCodeMatch(req.body.tempCode, r.tempCode!)
+  );
+
+  if (!user || !matchingRequest) {
+    recordLoginFailure(email, clientIp);
+    sendError(res, 401, 'INVALID_RESET_CODE', 'Invalid email or expired reset code.');
+    return;
+  }
+
+  clearLoginFailures(email, clientIp);
+  user.passwordHash = bcrypt.hashSync(req.body.newPassword, 10);
+  user.mustChangePassword = false;
+  matchingRequest.tempCode = null;
+  matchingRequest.reviewedBy = matchingRequest.reviewedBy?.includes('Redeemed')
+    ? matchingRequest.reviewedBy
+    : `${matchingRequest.reviewedBy || 'Super Admin'} · Redeemed`;
+  matchingRequest.reviewedAt = new Date().toISOString();
+  saveState();
+
+  const revokedSessions = revokeAllTokensForUser(user.id);
+  emitAudit(
+    user,
+    'PASSWORD_RESET_REDEEMED',
+    'PasswordResetRequest',
+    matchingRequest.id,
+    `${user.fullName} redeemed an approved temporary reset code and updated password (${revokedSessions} session${revokedSessions === 1 ? '' : 's'} revoked).`,
+    { revokedSessions },
+    req.ip
+  );
+  broadcastEvent('STATE_INVALIDATED', { scope: 'passwordResetRequests' });
+  res.json({
+    ok: true,
+    revokedSessions,
+    message: 'Password updated successfully. You can now sign in with your new password.',
+  });
 });
 
 authRouter.post('/logout', requireAuth, (req: AuthedRequest, res) => {

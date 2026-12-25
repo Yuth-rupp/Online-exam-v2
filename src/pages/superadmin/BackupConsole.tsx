@@ -4,8 +4,8 @@ import { useApp } from '../../context/AppContext';
 import { apiRequest, resolveApiUrl } from '../../lib/api';
 import { formatDateTime } from '../../lib/utils';
 import { ConfirmModal } from '../../components/ConfirmModal';
-import { StatusText } from '../../components/StateCards';
-import { Button, Modal } from '../../components/ui';
+import { EmptyState, StatusText } from '../../components/StateCards';
+import { Badge, Button, Modal } from '../../components/ui';
 import type { BackupSnapshot } from '../../types';
 
 const DEMO_DELETE_TOOLTIP = 'Disabled for demo accounts — deleting backups is locked in demo mode.';
@@ -149,7 +149,7 @@ export function BackupConsole() {
         </p>
       </div>
 
-      <form onSubmit={handleTriggerBackup} className="soft-card p-5 flex flex-col sm:flex-row gap-3">
+      <form onSubmit={handleTriggerBackup} className="bento-card p-5 flex flex-col sm:flex-row gap-3">
         <input
           required
           value={label}
@@ -165,12 +165,17 @@ export function BackupConsole() {
       </form>
 
       {jobProgress && (
-        <div className="soft-card border-[var(--brand)]/35 p-5 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-[var(--brand)] uppercase">
-              {jobProgress.type} Job · {jobProgress.stage}
-            </span>
-            <span className="font-mono font-bold tabular-nums text-[var(--ink)]">
+        <div className="bento-card border-[var(--brand)]/35 ambient-glow p-5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs gap-2">
+            <div className="flex items-center gap-2">
+              <Badge variant="lime" dot>
+                {jobProgress.type}
+              </Badge>
+              <span className="font-bold text-[var(--ink)] uppercase">
+                {jobProgress.stage}
+              </span>
+            </div>
+            <span className="font-mono font-bold tabular-nums text-[var(--brand)]">
               {jobProgress.progress}%
             </span>
           </div>
@@ -184,27 +189,27 @@ export function BackupConsole() {
         </div>
       )}
 
-      <div className="soft-card overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-[var(--border)] bg-[var(--surface-2)]/60 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider">
-              <th className="py-3 px-4">Snapshot</th>
-              <th className="py-3 px-4">SHA-256 Checksum</th>
-              <th className="py-3 px-4">Size</th>
-              <th className="py-3 px-4">Created</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border)] text-xs">
-            {data.backups.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="py-10 px-4 text-center text-[var(--muted)]">
-                  No backups yet — enter a label above and trigger a live SQLite snapshot.
-                </td>
+      {data.backups.length === 0 ? (
+        <EmptyState
+          illustration="clean_audit"
+          title="No snapshots created yet"
+          description="Enter a snapshot label above and trigger a live SQLite backup with SHA-256 verification."
+        />
+      ) : (
+        <div className="soft-card overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border)] bg-[var(--surface-2)]/60 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider">
+                <th className="py-3 px-4">Snapshot</th>
+                <th className="py-3 px-4">SHA-256 Checksum</th>
+                <th className="py-3 px-4">Size</th>
+                <th className="py-3 px-4">Created</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
               </tr>
-            ) : (
-              data.backups.map((b) => (
+            </thead>
+            <tbody className="divide-y divide-[var(--border)] text-xs">
+              {data.backups.map((b) => (
                 <tr key={b.id} className="h-[52px] hover:bg-[var(--surface-2)]/45 transition-colors">
                   <td className="py-3 px-4">
                     <p className="font-semibold text-[var(--ink)]">{b.label}</p>
@@ -261,11 +266,11 @@ export function BackupConsole() {
                     </button>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <Modal
         open={Boolean(restoreTarget)}

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Download, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { downloadCsv } from '../../lib/csv';
 import { formatDateTime } from '../../lib/utils';
+import { EmptyState } from '../../components/StateCards';
 import { Button } from '../../components/ui';
 
 const ROLE_CHIPS = [
@@ -110,27 +111,41 @@ export function AuditLogConsole() {
         </div>
       </div>
 
-      <div className="soft-card overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-[var(--border)] bg-[var(--surface-2)]/60 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider">
-              <th className="py-3 px-2.5 w-8" />
-              <th className="py-3 px-4">Timestamp</th>
-              <th className="py-3 px-4">Action</th>
-              <th className="py-3 px-4">Actor</th>
-              <th className="py-3 px-4">Summary</th>
-              <th className="py-3 px-4">IP</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border)] text-xs">
-            {logs.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="py-10 px-4 text-center text-[var(--muted)]">
-                  No audit log records match the current filter.
-                </td>
+      {logs.length === 0 ? (
+        <EmptyState
+          illustration="clean_audit"
+          title="No matching audit events"
+          description="Try switching role filters or clearing your search query to inspect platform activity."
+          action={
+            roleFilter !== 'all' || localSearch ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setRoleFilter('all');
+                  setLocalSearch('');
+                }}
+              >
+                Reset Filters
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="soft-card overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border)] bg-[var(--surface-2)]/60 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider">
+                <th className="py-3 px-2.5 w-8" />
+                <th className="py-3 px-4">Timestamp</th>
+                <th className="py-3 px-4">Action</th>
+                <th className="py-3 px-4">Actor</th>
+                <th className="py-3 px-4">Summary</th>
+                <th className="py-3 px-4">IP</th>
               </tr>
-            ) : (
-              logs.map((log) => {
+            </thead>
+            <tbody className="divide-y divide-[var(--border)] text-xs">
+              {logs.map((log) => {
                 const open = expandedId === log.id;
                 return (
                   <React.Fragment key={log.id}>
@@ -148,16 +163,20 @@ export function AuditLogConsole() {
                       <td className="py-3 px-4 font-mono text-[11px] text-[var(--muted)] whitespace-nowrap tabular-nums">
                         {formatDateTime(log.createdAt)}
                       </td>
-                      <td className="py-3 px-4 font-mono font-semibold text-[var(--brand)] whitespace-nowrap">
-                        {log.action}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold bg-[var(--brand-soft)] text-[var(--brand)]">
+                          {log.action}
+                        </span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="font-semibold text-[var(--ink)]">{log.actorName}</span>
                         <span className="text-[var(--muted)] ml-1">({log.role})</span>
                       </td>
                       <td className="py-3 px-4 text-[var(--ink)]">{log.summary}</td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-[var(--muted)] whitespace-nowrap">
-                        {log.ipAddress}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-md font-mono text-[11px] bg-[var(--surface-2)] text-[var(--muted)]">
+                          {log.ipAddress}
+                        </span>
                       </td>
                     </tr>
                     {open && (
@@ -177,11 +196,11 @@ export function AuditLogConsole() {
                     )}
                   </React.Fragment>
                 );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

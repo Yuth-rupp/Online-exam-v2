@@ -2,6 +2,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Building2, LifeBuoy, Radio, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { EmptyState, KpiCard, StatusText } from '../../components/StateCards';
+import { Badge } from '../../components/ui';
 
 export function AdminDashboard() {
   const { data, user, darkMode, presenceMap, setActivePage } = useApp();
@@ -33,10 +34,17 @@ export function AdminDashboard() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-xs font-mono font-semibold text-[var(--brand)]">
-          Institution Admin · {user.institutionalId}
-        </p>
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--ink)] mt-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs font-mono font-semibold text-[var(--brand)]">
+            Institution Admin · {user.institutionalId}
+          </p>
+          {activeExams.length > 0 && (
+            <Badge variant="lime" dot>
+              {activeExams.length} Live Now
+            </Badge>
+          )}
+        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--ink)] mt-1">
           Institutional Oversight
         </h1>
         <p className="text-sm text-[var(--muted)] mt-1">
@@ -75,12 +83,13 @@ export function AdminDashboard() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 soft-card p-5">
+        <div className="lg:col-span-2 bento-card p-5">
           <h2 className="font-display text-sm font-bold text-[var(--ink)] mb-4">
             Institutional Footprint
           </h2>
           {!hasFootprint ? (
             <EmptyState
+              illustration="no_exams"
               title="No institutional records yet"
               description="Provision students, faculty, departments, and exams to populate your live footprint."
             />
@@ -107,7 +116,7 @@ export function AdminDashboard() {
           )}
         </div>
 
-        <div className="soft-card p-5 space-y-3">
+        <div className="bento-card p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-sm font-bold text-[var(--ink)]">Support Queue</h2>
             <button

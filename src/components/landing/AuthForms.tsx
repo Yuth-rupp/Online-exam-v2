@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
+  KeyRound,
   UserCheck,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
@@ -14,19 +15,45 @@ import type { AppDataPayload } from '../../types';
 
 const INPUT_CLASS = 'field-input px-3.5 py-2.5 min-h-[42px] text-base sm:text-sm';
 
-function getPasswordHint(pwd: string): { text: string; tone: string } {
-  if (!pwd) return { text: 'At least 8 characters with letters & numbers', tone: 'text-[var(--muted)]' };
+function getPasswordStrength(pwd: string): { score: 0 | 1 | 2 | 3; text: string; tone: string } {
+  if (!pwd) return { score: 0, text: 'At least 8 characters with letters & numbers', tone: 'text-[var(--muted)]' };
   const hasLen = pwd.length >= 8;
   const hasLetter = /[A-Za-z]/.test(pwd);
   const hasNumber = /\d/.test(pwd);
-  if (hasLen && hasLetter && hasNumber) {
-    return { text: 'Strong password — ready to go', tone: 'text-[#059669] dark:text-[#34D399]' };
+  const count = [hasLen, hasLetter, hasNumber].filter(Boolean).length;
+  if (count === 3) {
+    return { score: 3, text: 'Strong password — ready to go', tone: 'text-[#059669] dark:text-[#34D399]' };
   }
   const missing: string[] = [];
   if (!hasLen) missing.push('8+ characters');
   if (!hasLetter) missing.push('a letter');
   if (!hasNumber) missing.push('a number');
-  return { text: `Add ${missing.join(', ')}`, tone: 'text-[#D97706] dark:text-[#FBBF24]' };
+  return {
+    score: count >= 2 ? 2 : 1,
+    text: `Add ${missing.join(', ')}`,
+    tone: count >= 2 ? 'text-[#D97706] dark:text-[#FBBF24]' : 'text-[#E11D48] dark:text-[#FB7185]',
+  };
+}
+
+function PasswordStrengthBar({ password }: { password: string }) {
+  const s = getPasswordStrength(password);
+  const barColor =
+    s.score === 3 ? 'bg-[#10B981]' : s.score === 2 ? 'bg-[#F59E0B]' : s.score === 1 ? 'bg-[#F43F5E]' : 'bg-[var(--border)]';
+  return (
+    <div className="mt-1.5 space-y-1">
+      <div className="grid grid-cols-3 gap-1" aria-hidden="true">
+        {[1, 2, 3].map((step) => (
+          <div
+            key={step}
+            className={`h-1 rounded-full transition-colors duration-200 ${
+              s.score >= step ? barColor : 'bg-[var(--border)]'
+            }`}
+          />
+        ))}
+      </div>
+      <p className={`text-[11px] font-medium ${s.tone}`}>{s.text}</p>
+    </div>
+  );
 }
 
 interface LoginFormProps {
@@ -133,7 +160,7 @@ export function LoginForm({
             onClick={onSwitchToReset}
             className="text-[var(--muted)] hover:text-[var(--brand)] font-medium transition-colors cursor-pointer"
           >
-            Forgot password / Admin reset?
+            Forgot password / Redeem code
           </button>
         ) : (
           <span />
@@ -265,7 +292,6 @@ export function RegisterForm({
     () => (regInstId ? departments.filter((d) => d.institutionId === regInstId) : departments),
     [departments, regInstId]
   );
-  const pwdHint = getPasswordHint(regPassword);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -295,13 +321,13 @@ export function RegisterForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3.5">
-      {/* 2-option Role Selector */}
+      {/* Visual Student / Teacher Role Cards */}
       <div>
         <span className="block text-xs font-semibold text-[var(--ink)] mb-1.5">I am joining as</span>
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Account role">
+        <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Account role">
           {[
-            { id: 'student' as const, label: 'Student', icon: GraduationCap },
-            { id: 'teacher' as const, label: 'Teacher', icon: UserCheck },
+            { id: 'student' as const, label: 'Student', hint: 'Take exams & view grades', icon: GraduationCap },
+            { id: 'teacher' as const, label: 'Teacher', hint: 'Host & grade exams', icon: UserCheck },
           ].map((opt) => {
             const Icon = opt.icon;
             const active = regRole === opt.id;
@@ -312,14 +338,22 @@ export function RegisterForm({
                 role="radio"
                 aria-checked={active}
                 onClick={() => setRegRole(opt.id)}
-                className={`flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                className={`text-left p-3 rounded-xl border transition-all duration-150 cursor-pointer ${
                   active
-                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                    : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--ink)]'
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] ring-1 ring-[var(--brand-border)]'
+                    : 'border-[var(--border)] bg-[var(--surface-2)]/70 hover:border-[var(--brand-border)]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{opt.label}</span>
+                <div className="flex items-center gap-2">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--brand)]' : 'text-[var(--muted)]'}`}
+                    aria-hidden="true"
+                  />
+                  <span className={`text-xs font-bold ${active ? 'text-[var(--brand)]' : 'text-[var(--ink)]'}`}>
+                    {opt.label}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--muted)] mt-1 leading-snug">{opt.hint}</p>
               </button>
             );
           })}
@@ -375,7 +409,7 @@ export function RegisterForm({
         />
       </div>
 
-      {/* Password with toggle + inline strength hint */}
+      {/* Password with toggle + strength bar */}
       <div>
         <label htmlFor={`${idPrefix}-reg-pwd`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
           Password
@@ -401,7 +435,7 @@ export function RegisterForm({
             {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
         </div>
-        <p className={`text-[11px] mt-1 font-medium ${pwdHint.tone}`}>{pwdHint.text}</p>
+        <PasswordStrengthBar password={regPassword} />
       </div>
 
       {/* Collapsed Optional Accordion */}
@@ -502,29 +536,49 @@ export function ResetRequestForm({
   onSuccess,
   onError,
 }: ResetRequestFormProps) {
+  const [mode, setMode] = useState<'request' | 'redeem'>('request');
   const [resetEmail, setResetEmail] = useState('');
   const [resetReason, setResetReason] = useState('');
-  const [resetDone, setResetDone] = useState(false);
+  const [tempCode, setTempCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [doneMessage, setDoneMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (resetDone) {
+  if (doneMessage) {
     return (
       <div className="p-5 rounded-2xl border border-[#10B981]/30 bg-[#10B981]/10 text-center space-y-3">
-        <p className="text-sm font-bold font-display text-[#059669] dark:text-[#34D399]">Recovery Request Sent</p>
-        <p className="text-xs text-[var(--muted)] leading-relaxed">
-          An administrator will review your request and share a temporary recovery code.
+        <p className="text-sm font-bold font-display text-[#059669] dark:text-[#34D399]">
+          {mode === 'redeem' ? 'Password Updated' : 'Recovery Request Sent'}
         </p>
-        {onBackToLogin && (
-          <Button type="button" variant="secondary" size="sm" onClick={onBackToLogin}>
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            Back to Sign In
-          </Button>
-        )}
+        <p className="text-xs text-[var(--muted)] leading-relaxed">{doneMessage}</p>
+        <div className="flex items-center justify-center gap-2 pt-1">
+          {mode === 'request' && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setDoneMessage(null);
+                setMode('redeem');
+              }}
+            >
+              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+              Have a code?
+            </Button>
+          )}
+          {onBackToLogin && (
+            <Button type="button" variant="primary" size="sm" onClick={onBackToLogin}>
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Back to Sign In
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     onError('');
@@ -533,7 +587,7 @@ export function ResetRequestForm({
         method: 'POST',
         body: JSON.stringify({ email: resetEmail, reason: resetReason }),
       });
-      setResetDone(true);
+      setDoneMessage('An administrator will review your request and share a one-time TMP-... recovery code.');
       onSuccess();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Unable to submit request.');
@@ -542,52 +596,185 @@ export function ResetRequestForm({
     }
   };
 
+  const handleRedeemSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    onError('');
+    try {
+      const res = await apiRequest<{ ok: boolean; message: string }>('/api/auth/redeem-reset-code', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: resetEmail,
+          tempCode: tempCode.trim(),
+          newPassword,
+        }),
+      });
+      setDoneMessage(res.message || 'Your password has been updated. Sign in with your new password.');
+      onSuccess();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Unable to redeem reset code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-3.5">
+    <div className="space-y-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-bold font-display text-[var(--ink)]">Password &amp; Admin Recovery</h3>
+        <h3 className="text-sm font-bold font-display text-[var(--ink)]">Account Recovery</h3>
         <p className="text-xs text-[var(--muted)]">
-          Submit a quick request for your campus administrator to issue a one-time reset code.
+          Request a temporary reset code from your administrator or redeem an approved code.
         </p>
       </div>
-      <div>
-        <label htmlFor={`${idPrefix}-reset-email`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
-          Account email
-        </label>
-        <input
-          id={`${idPrefix}-reset-email`}
-          type="email"
-          required
-          value={resetEmail}
-          onChange={(e) => setResetEmail(e.target.value)}
-          placeholder="admin@university.edu"
-          className={INPUT_CLASS}
-        />
+
+      {/* Mode Toggle: Request Reset | Redeem Code */}
+      <div
+        className="grid grid-cols-2 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]"
+        role="tablist"
+        aria-label="Recovery mode"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'request'}
+          onClick={() => {
+            setMode('request');
+            onError('');
+          }}
+          className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            mode === 'request'
+              ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+              : 'text-[var(--muted)] hover:text-[var(--ink)]'
+          }`}
+        >
+          Request Reset
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'redeem'}
+          onClick={() => {
+            setMode('redeem');
+            onError('');
+          }}
+          className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            mode === 'redeem'
+              ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
+              : 'text-[var(--muted)] hover:text-[var(--ink)]'
+          }`}
+        >
+          Redeem Code
+        </button>
       </div>
-      <div>
-        <label htmlFor={`${idPrefix}-reset-reason`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
-          Short note
-        </label>
-        <textarea
-          id={`${idPrefix}-reset-reason`}
-          required
-          rows={3}
-          value={resetReason}
-          onChange={(e) => setResetReason(e.target.value)}
-          placeholder="Let the administrator know why you need a reset..."
-          className="field-input px-3.5 py-2.5 text-base sm:text-sm"
-        />
-      </div>
-      <div className="flex gap-2.5">
-        {onBackToLogin && (
-          <Button type="button" variant="secondary" size="lg" onClick={onBackToLogin}>
-            Back
-          </Button>
-        )}
-        <Button type="submit" size="lg" loading={busy} className="flex-1">
-          {busy ? 'Sending...' : 'Request Reset'}
-        </Button>
-      </div>
-    </form>
+
+      {mode === 'request' ? (
+        <form onSubmit={handleRequestSubmit} className="space-y-3.5">
+          <div>
+            <label htmlFor={`${idPrefix}-reset-email`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
+              Account email
+            </label>
+            <input
+              id={`${idPrefix}-reset-email`}
+              type="email"
+              required
+              value={resetEmail}
+              onChange={(e) => setResetEmail(e.target.value)}
+              placeholder="you@university.edu"
+              className={INPUT_CLASS}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${idPrefix}-reset-reason`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
+              Short note
+            </label>
+            <textarea
+              id={`${idPrefix}-reset-reason`}
+              required
+              rows={3}
+              value={resetReason}
+              onChange={(e) => setResetReason(e.target.value)}
+              placeholder="Let the administrator know why you need a reset..."
+              className="field-input px-3.5 py-2.5 text-base sm:text-sm"
+            />
+          </div>
+          <div className="flex gap-2.5">
+            {onBackToLogin && (
+              <Button type="button" variant="secondary" size="lg" onClick={onBackToLogin}>
+                Back
+              </Button>
+            )}
+            <Button type="submit" size="lg" loading={busy} className="flex-1">
+              {busy ? 'Sending...' : 'Request Reset'}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <form onSubmit={handleRedeemSubmit} className="space-y-3.5">
+          <div>
+            <label htmlFor={`${idPrefix}-redeem-email`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
+              Account email
+            </label>
+            <input
+              id={`${idPrefix}-redeem-email`}
+              type="email"
+              required
+              value={resetEmail}
+              onChange={(e) => setResetEmail(e.target.value)}
+              placeholder="you@university.edu"
+              className={INPUT_CLASS}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${idPrefix}-redeem-code`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
+              Approved temporary code
+            </label>
+            <input
+              id={`${idPrefix}-redeem-code`}
+              required
+              value={tempCode}
+              onChange={(e) => setTempCode(e.target.value.toUpperCase())}
+              placeholder="TMP-A1B2C3"
+              className={`${INPUT_CLASS} font-mono uppercase tracking-wider`}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${idPrefix}-redeem-pwd`} className="block text-xs font-semibold text-[var(--ink)] mb-1">
+              New password
+            </label>
+            <div className="relative">
+              <input
+                id={`${idPrefix}-redeem-pwd`}
+                type={showNewPwd ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Choose a strong new password"
+                className={`${INPUT_CLASS} pr-10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPwd((v) => !v)}
+                aria-label={showNewPwd ? 'Hide password' : 'Show password'}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer transition-colors"
+              >
+                {showNewPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <PasswordStrengthBar password={newPassword} />
+          </div>
+          <div className="flex gap-2.5">
+            {onBackToLogin && (
+              <Button type="button" variant="secondary" size="lg" onClick={onBackToLogin}>
+                Back
+              </Button>
+            )}
+            <Button type="submit" size="lg" loading={busy} className="flex-1">
+              {busy ? 'Updating...' : 'Reset Password'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

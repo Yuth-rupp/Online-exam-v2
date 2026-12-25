@@ -47,6 +47,7 @@ export function StudentHistory() {
 
       {submissions.length === 0 ? (
         <EmptyState
+          illustration="no_exams"
           title="No submissions yet"
           description="Completed assessments will appear here with receipts and rubric feedback."
         />
@@ -66,6 +67,18 @@ export function StudentHistory() {
             <tbody className="divide-y divide-[var(--border)] text-xs">
               {submissions.map((sub) => {
                 const exam = data.exams.find((e) => e.id === sub.examId);
+                const barPct =
+                  sub.status === 'graded'
+                    ? sub.percentage
+                    : sub.maxScore > 0
+                      ? Math.round((sub.autoScore / sub.maxScore) * 100)
+                      : 0;
+                const barTone =
+                  sub.status !== 'graded'
+                    ? 'bg-[#F59E0B]'
+                    : sub.passed
+                      ? 'bg-[#10B981]'
+                      : 'bg-[#F43F5E]';
                 return (
                   <tr
                     key={sub.id}
@@ -78,10 +91,23 @@ export function StudentHistory() {
                     <td className="py-3 px-4 text-[var(--muted)] whitespace-nowrap">
                       {formatDateTime(sub.submittedAt)}
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold tabular-nums text-[var(--ink)]">
-                      {sub.status === 'graded'
-                        ? `${sub.totalScore}/${sub.maxScore} (${sub.percentage}%)`
-                        : `${sub.autoScore}/${sub.maxScore} (obj)`}
+                    <td className="py-3 px-4 min-w-[160px]">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 font-mono font-bold tabular-nums text-[var(--ink)]">
+                          <span>
+                            {sub.status === 'graded'
+                              ? `${sub.totalScore}/${sub.maxScore}`
+                              : `${sub.autoScore}/${sub.maxScore} obj`}
+                          </span>
+                          <span className="text-[11px] text-[var(--muted)]">{barPct}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[var(--surface-2)] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${barTone}`}
+                            style={{ width: `${Math.min(100, Math.max(0, barPct))}%` }}
+                          />
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       {sub.status === 'graded' ? (

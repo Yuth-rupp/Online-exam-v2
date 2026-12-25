@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import { requireAuth, type AuthedRequest } from '../middleware/auth.ts';
+import { rejectDuringMaintenance, requireAuth, type AuthedRequest } from '../middleware/auth.ts';
 import { sendError } from '../middleware/errors.ts';
 import { writeLimiter } from '../middleware/rateLimit.ts';
 import { validateBody } from '../middleware/validate.ts';
@@ -45,6 +45,16 @@ studentRouter.post('/exams/:id/toggle-hidden', writeLimiter, requireAuth, (req: 
   res.json({ hiddenExamIds: state.hiddenExamIdsByUser[req.user!.id] });
 });
 
+studentRouter.post('/exams/:id/unhide', writeLimiter, requireAuth, (req: AuthedRequest, res) => {
+  const state = getState();
+  const examId = String(req.params.id);
+  const list = new Set(state.hiddenExamIdsByUser[req.user!.id] || []);
+  list.delete(examId);
+  state.hiddenExamIdsByUser[req.user!.id] = Array.from(list);
+  saveState();
+  res.json({ hiddenExamIds: state.hiddenExamIdsByUser[req.user!.id] });
+});
+
 // Notifications
 studentRouter.post('/notifications/read-all', writeLimiter, requireAuth, (req: AuthedRequest, res) => {
   const state = getState();
@@ -73,7 +83,13 @@ const registerKeySchema = z.object({
   cameraActive: z.boolean().optional(),
 });
 
-studentRouter.post('/sessions/register-key', writeLimiter, requireAuth, validateBody(registerKeySchema), (req: AuthedRequest, res) => {
+studentRouter.post(
+  '/sessions/register-key',
+  writeLimiter,
+  requireAuth,
+  rejectDuringMaintenance,
+  validateBody(registerKeySchema),
+  (req: AuthedRequest, res) => {
   const state = getState();
   const exam = state.exams.find((e) => e.id === req.body.examId);
   if (!exam) {
@@ -305,9 +321,69 @@ studentRouter.post('/sessions/:id/flag', writeLimiter, requireAuth, validateBody
       message: `${student?.fullName || 'Student'}: ${latest.message} (Risk ${session.riskScore}%).`,
       severity: latest.severity === 'critical' ? 'critical' : 'warning',
     });
+
+    const criticalCount = session.flags.filter(
+      (f) => f.type === 'tab_switch' || f.severity === 'critical'
+    ).length;
+    if (
+      state.policy.autoSubmitOnViolationLimit &&
+      criticalCount >= state.policy.maxTabSwitches &&
+      session.status !== 'submitted' &&
+      session.status !== 'force_ended'
+    ) {
+      const reason = 'Auto-submitted after reaching integrity violation limit.';
+      const submission = finalizeSubmissionFromSession(
+        session.id,
+        session.examId,
+        session.studentId,
+        session.draftAnswers,
+        true,
+        reason
+      );
+      if (student) {
+        updatePresence(student, 'online', null, null);
+      }
+      broadcastEvent('SESSION_FORCE_ENDED', {
+        sessionId: session.id,
+        session,
+        submission,
+        reason,
+      });
+      emitAudit(
+        student || req.user!,
+        'SESSION_AUTO_SUBMITTED',
+        'ExamSession',
+        session.id,
+        `${student?.fullName || 'Student'} reached the violation limit (${criticalCount}/${state.policy.maxTabSwitches}) and was auto-submitted.`,
+        { criticalCount, maxTabSwitches: state.policy.maxTabSwitches, receiptCode: submission.receiptCode },
+        req.ip
+      );
+      emitNotification({
+        targetRole: 'teacher',
+        targetUserId: exam?.teacherId ?? null,
+        title: 'Session Auto-Submitted (Violation Limit)',
+        message: `${student?.fullName || 'Student'} reached ${criticalCount}/${state.policy.maxTabSwitches} critical flags in ${exam?.title || 'exam'}.`,
+        severity: 'critical',
+      });
+      res.json({
+        session,
+        submission,
+        autoSubmitted: true,
+        flag: result.accepted[0] ?? null,
+        acceptedCount: result.accepted.length,
+        deduplicatedCount: result.deduplicated,
+      });
+      return;
+    }
   }
 
-  res.json({ session, flag: result.accepted[0] ?? null, acceptedCount: result.accepted.length, deduplicatedCount: result.deduplicated });
+  res.json({
+    session,
+    flag: result.accepted[0] ?? null,
+    acceptedCount: result.accepted.length,
+    deduplicatedCount: result.deduplicated,
+    autoSubmitted: false,
+  });
 });
 
 // Submit answers with server-authoritative timer verification

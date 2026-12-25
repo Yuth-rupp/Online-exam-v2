@@ -147,6 +147,50 @@
   box-shadow: var(--card-shadow);
 }
 
+.bento-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  box-shadow: var(--card-shadow);
+  transition: transform var(--duration-base) cubic-bezier(0.16, 1, 0.3, 1),
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-base) ease;
+}
+
+.bento-card:hover {
+  border-color: var(--brand-border);
+  box-shadow: 0 10px 28px -12px rgba(108, 59, 255, 0.14);
+}
+
+.dark .bento-card:hover {
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.55);
+}
+
+.glass-surface {
+  background-color: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.hero-grid-bg {
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 11%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 20%, #000 55%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 20%, #000 55%, transparent 100%);
+}
+
+.ambient-glow {
+  background:
+    radial-gradient(620px 360px at 14% 8%, rgba(108, 59, 255, 0.14), transparent 70%),
+    radial-gradient(460px 300px at 84% 16%, rgba(200, 245, 96, 0.16), transparent 72%);
+}
+
+.dark .ambient-glow {
+  background:
+    radial-gradient(620px 360px at 14% 8%, rgba(139, 107, 255, 0.18), transparent 70%),
+    radial-gradient(460px 300px at 84% 16%, rgba(200, 245, 96, 0.08), transparent 72%);
+}
+
 /* Standardized form field styling */
 .field-input {
   width: 100%;
@@ -210,6 +254,19 @@
 
 .animate-value-pulse {
   animation: valuePulse 650ms ease-out;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 4.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

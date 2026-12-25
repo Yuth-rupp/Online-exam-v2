@@ -71,7 +71,7 @@ export function StudentSupport() {
               id="ticket-cat"
               value={category}
               onChange={(e) => setCategory(e.target.value as 'Technical' | 'Exam Access' | 'Grading Dispute' | 'Account')}
-              className="field-input text-xs"
+              className="field-input px-3.5 py-2.5 text-xs"
             >
               <option>Exam Access</option>
               <option>Technical</option>
@@ -89,7 +89,7 @@ export function StudentSupport() {
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Brief summary of the issue"
-              className="field-input text-xs"
+              className="field-input px-3.5 py-2.5 text-xs"
             />
           </div>
           <div>
@@ -103,7 +103,7 @@ export function StudentSupport() {
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Include exam code, timestamp, or what happened..."
-              className="field-input text-xs"
+              className="field-input px-3.5 py-2.5 text-xs"
             />
           </div>
           <Button type="submit" disabled={busy} className="w-full">
@@ -118,45 +118,55 @@ export function StudentSupport() {
           </h2>
           {myTickets.length === 0 ? (
             <EmptyState
+              illustration="clean_audit"
               title="No tickets yet"
               description="Use the form on the left whenever you need help with an exam."
             />
           ) : (
             <div className="space-y-3">
-              {myTickets.map((t) => (
-                <div
-                  key={t.id}
-                  className="soft-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[var(--muted)]">
-                      <span className="font-semibold text-[var(--ink)]">{t.ticketCode}</span>
-                      <span>· {t.category}</span>
-                      <span>· {formatDateTime(t.createdAt)}</span>
+              {myTickets.map((t) => {
+                const accent =
+                  t.status === 'resolved'
+                    ? 'bg-[#10B981]'
+                    : t.status === 'in_review'
+                      ? 'bg-[#F59E0B]'
+                      : 'bg-[var(--brand)]';
+                return (
+                  <div
+                    key={t.id}
+                    className="bento-card p-4 pl-5 relative overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <span className={`absolute left-0 top-0 bottom-0 w-1 ${accent}`} aria-hidden="true" />
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[var(--muted)]">
+                        <span className="font-semibold text-[var(--ink)]">{t.ticketCode}</span>
+                        <span>· {t.category}</span>
+                        <span>· {formatDateTime(t.createdAt)}</span>
+                      </div>
+                      <p className="text-sm font-semibold text-[var(--ink)]">{t.subject}</p>
+                      {t.resolutionNote && (
+                        <p className="text-xs text-[#047857] dark:text-[#34D399]">
+                          Resolution: {t.resolutionNote}
+                        </p>
+                      )}
                     </div>
-                    <p className="text-sm font-semibold text-[var(--ink)]">{t.subject}</p>
-                    {t.resolutionNote && (
-                      <p className="text-xs text-[#047857] dark:text-[#34D399]">
-                        Resolution: {t.resolutionNote}
-                      </p>
-                    )}
+                    <div className="flex items-center gap-3 shrink-0">
+                      <StatusText
+                        tone={t.status === 'resolved' ? 'emerald' : t.status === 'in_review' ? 'amber' : 'indigo'}
+                      >
+                        {t.status.replace('_', ' ').toUpperCase()}
+                      </StatusText>
+                      <button
+                        type="button"
+                        onClick={() => setSelected(t)}
+                        className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                      >
+                        Receipt
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <StatusText
-                      tone={t.status === 'resolved' ? 'emerald' : t.status === 'in_review' ? 'amber' : 'indigo'}
-                    >
-                      {t.status.replace('_', ' ').toUpperCase()}
-                    </StatusText>
-                    <button
-                      type="button"
-                      onClick={() => setSelected(t)}
-                      className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-                    >
-                      Receipt
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -243,6 +243,7 @@ export function StudentDashboard() {
 
           {visibleExams.length === 0 ? (
             <EmptyState
+              illustration="no_exams"
               title="No visible exams"
               description="Toggle archived exams or wait for your instructor to publish a new assessment."
             />

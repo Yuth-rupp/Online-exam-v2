@@ -166,7 +166,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       <div className="flex-1 flex min-h-0">
         {!isExamRoom && (
-          <aside className={`no-print hidden lg:block shrink-0 transition-all duration-200 ${sidebarCollapsed ? 'w-16' : 'w-[240px]'}`}>
+          <aside className={`no-print hidden lg:block shrink-0 transition-all duration-200 ${sidebarCollapsed ? 'w-16' : 'w-[244px]'}`}>
             <div className="sticky top-0 h-screen">{sidebar}</div>
           </aside>
         )}
@@ -185,7 +185,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 presence={user ? presenceMap[user.id] : undefined}
               />
             </div>
-            <div className="flex-1 bg-[#0B0D14]/65" onClick={() => setMobileMenuOpen(false)} />
+            <div className="flex-1 bg-[#0B0D14]/65 backdrop-blur-[2px]" onClick={() => setMobileMenuOpen(false)} />
           </div>
         )}
 
@@ -217,9 +217,28 @@ export function Layout({ children }: { children: React.ReactNode }) {
             />
           )}
 
-          {data?.globalSettings.maintenanceMode && !isExamRoom && user?.role !== 'super_admin' && (
-            <div className="no-print bg-[#F59E0B]/12 border-b border-[#F59E0B]/30 px-6 py-2.5 text-xs font-medium text-[#B45309] dark:text-[#FBBF24]">
-              Platform Maintenance Mode is currently active. Scheduled assessments may be paused by your administrator.
+          {data?.globalSettings.maintenanceMode && !isExamRoom && (
+            <div
+              role="status"
+              className="no-print bg-[#F59E0B]/12 border-b border-[#F59E0B]/30 px-4 lg:px-8 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-[#B45309] dark:text-[#FBBF24]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {user?.role === 'super_admin' || user?.role === 'admin'
+                    ? 'Maintenance Mode is active — administrators have full access while new student exam starts are paused.'
+                    : 'Scheduled Maintenance Mode is active. New exam sessions are temporarily paused until maintenance finishes.'}
+                </span>
+              </div>
+              {user?.role === 'super_admin' && (
+                <button
+                  type="button"
+                  onClick={() => setActivePage('superadmin-settings')}
+                  className="shrink-0 underline font-semibold hover:opacity-80 cursor-pointer"
+                >
+                  Manage
+                </button>
+              )}
             </div>
           )}
 

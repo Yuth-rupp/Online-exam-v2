@@ -231,7 +231,21 @@ export function AdminUsers() {
                     <td className="py-3 px-4 font-mono tabular-nums text-[var(--ink)]">
                       {u.institutionalId}
                     </td>
-                    <td className="py-3 px-4 text-[var(--ink)]">{roleLabel(u.role)}</td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                          u.role === 'super_admin'
+                            ? 'bg-[#F43F5E]/10 text-[#BE123C] dark:text-[#FB7185]'
+                            : u.role === 'admin'
+                              ? 'bg-[#F59E0B]/10 text-[#B45309] dark:text-[#FBBF24]'
+                              : u.role === 'teacher'
+                                ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
+                                : 'bg-[#0EA5E9]/10 text-[#0369A1] dark:text-[#38BDF8]'
+                        }`}
+                      >
+                        {roleLabel(u.role)}
+                      </span>
+                    </td>
                     <td className="py-3 px-4 text-[var(--muted)]">{dept?.code || 'Global'}</td>
                     <td className="py-3 px-4">
                       <StatusText

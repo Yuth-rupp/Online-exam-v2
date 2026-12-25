@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Clock, CloudOff, LayoutGrid, Maximize2, Send } from 'lucide-react';
+import { ArrowLeft, Check, Clock, CloudOff, Focus, LayoutGrid, Maximize2, Send } from 'lucide-react';
 import { formatCountdown } from '../../lib/utils';
 import { Badge, Button } from '../ui';
 
@@ -11,6 +11,8 @@ interface ExamHeaderTimerProps {
   timeLeft: number;
   totalDurationSeconds?: number;
   saveStatus: SaveStatus;
+  focusMode?: boolean;
+  onToggleFocusMode?: () => void;
   onExit: () => void;
   onFullscreen: () => void;
   onOpenSubmit: () => void;
@@ -24,6 +26,8 @@ export function ExamHeaderTimer({
   timeLeft,
   totalDurationSeconds = 2700,
   saveStatus,
+  focusMode = false,
+  onToggleFocusMode,
   onExit,
   onFullscreen,
   onOpenSubmit,
@@ -40,17 +44,21 @@ export function ExamHeaderTimer({
       : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--ink)]';
 
   return (
-    <header className="sticky top-0 z-20 h-[60px] px-3 sm:px-5 bg-[var(--surface)] border-b border-[var(--border)] flex items-center justify-between gap-2 sm:gap-3">
+    <header className="sticky top-0 z-20 h-[60px] px-3 sm:px-5 glass-surface border-b border-[var(--border)] flex items-center justify-between gap-2 sm:gap-3">
       <div className="flex items-center gap-2.5 min-w-0">
-        <button
-          type="button"
-          onClick={onExit}
-          className="h-9 px-2.5 rounded-xl text-xs font-semibold text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Exit</span>
-        </button>
-        <span className="hidden sm:inline h-4 w-px bg-[var(--border)]" aria-hidden="true" />
+        {!focusMode && (
+          <>
+            <button
+              type="button"
+              onClick={onExit}
+              className="h-9 px-2.5 rounded-xl text-xs font-semibold text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Exit</span>
+            </button>
+            <span className="hidden sm:inline h-4 w-px bg-[var(--border)]" aria-hidden="true" />
+          </>
+        )}
         <span className="hidden md:inline-flex shrink-0">
           <Badge variant="lime" dot>Live</Badge>
         </span>
@@ -76,39 +84,60 @@ export function ExamHeaderTimer({
             <Check className="w-3 h-3 text-[#10B981]" aria-hidden="true" />
           )}
           {saveStatus === 'offline'
-            ? 'Offline'
+            ? 'Offline Queued'
             : saveStatus === 'saving'
               ? 'Saving...'
               : 'Saved'}
         </span>
 
-        <span
-          title={`Handshake Key ${handshakeKey} · Trust ${trustScore}%`}
-          className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-[var(--muted)] px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)]"
-        >
-          Key {handshakeKey} · {trustScore}%
-        </span>
+        {!focusMode && (
+          <span
+            title={`Handshake Key ${handshakeKey} · Trust ${trustScore}%`}
+            className="hidden xl:inline-flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-[var(--muted)] px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)]"
+          >
+            Key {handshakeKey} · {trustScore}%
+          </span>
+        )}
+
+        {onToggleFocusMode && (
+          <button
+            type="button"
+            onClick={onToggleFocusMode}
+            aria-pressed={focusMode}
+            title={focusMode ? 'Exit Focus Mode' : 'Enter Focus Mode'}
+            className={`hidden sm:inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+              focusMode
+                ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)]'
+            }`}
+          >
+            <Focus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden md:inline">{focusMode ? 'Focus On' : 'Focus'}</span>
+          </button>
+        )}
 
         {onOpenNavigator && (
           <button
             type="button"
             onClick={onOpenNavigator}
             aria-label="Open question navigator"
-            className="lg:hidden w-10 h-10 flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
+            className={`${focusMode ? 'flex' : 'lg:hidden flex'} w-9 h-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors`}
           >
             <LayoutGrid className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onFullscreen}
-          aria-label="Enter fullscreen mode"
-          title="Enter fullscreen"
-          className="hidden sm:flex w-9 h-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
-        >
-          <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
+        {!focusMode && (
+          <button
+            type="button"
+            onClick={onFullscreen}
+            aria-label="Enter fullscreen mode"
+            title="Enter fullscreen"
+            className="hidden sm:flex w-9 h-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
+          >
+            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
 
         <div
           role="timer"

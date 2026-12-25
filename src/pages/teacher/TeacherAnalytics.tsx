@@ -211,7 +211,7 @@ export function TeacherAnalytics() {
       </div>
 
       {summary && (
-        <div className="soft-card border-[var(--brand)]/35 p-6 space-y-4">
+        <div className="bento-card border-[var(--brand)]/35 ambient-glow p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Badge variant="brand" icon={<Sparkles className="w-3 h-3" aria-hidden="true" />}>
               AI Cohort Briefing (Draft)
@@ -254,12 +254,13 @@ export function TeacherAnalytics() {
 
       {metrics.totalSubs === 0 ? (
         <EmptyState
+          illustration="no_exams"
           title="No analytics data yet"
           description="Publish and grade an exam to populate score distributions, course pass rates, and integrity charts."
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="soft-card p-5">
+          <div className="bento-card p-5">
             <h3 className="font-display text-sm font-bold text-[var(--ink)] mb-4">
               Score Distribution Histogram
             </h3>
@@ -276,7 +277,7 @@ export function TeacherAnalytics() {
             </div>
           </div>
 
-          <div className="soft-card p-5">
+          <div className="bento-card p-5">
             <h3 className="font-display text-sm font-bold text-[var(--ink)] mb-4">
               Pass vs Review by Course
             </h3>
@@ -294,7 +295,7 @@ export function TeacherAnalytics() {
             </div>
           </div>
 
-          <div className="soft-card p-5">
+          <div className="bento-card p-5">
             <h3 className="font-display text-sm font-bold text-[var(--ink)] mb-4">
               Difficulty vs Accuracy (%)
             </h3>
@@ -305,13 +306,13 @@ export function TeacherAnalytics() {
                   <XAxis dataKey="difficulty" tick={{ fontSize: 11, fill: tickColor }} stroke={gridColor} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: tickColor }} stroke={gridColor} />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey="accuracy" fill={barColor} radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="accuracy" fill={darkMode ? '#C8F560' : barColor} radius={[8, 8, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          <div className="soft-card p-5">
+          <div className="bento-card p-5">
             <h3 className="font-display text-sm font-bold text-[var(--ink)] mb-4">
               Integrity Flags vs Score (%)
             </h3>

@@ -117,7 +117,7 @@ export function StatCard({
   }[tone];
 
   return (
-    <Card className="p-5">
+    <div className="bento-card p-5">
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium text-[var(--muted)]">{label}</p>
         {icon ? (
@@ -136,11 +136,11 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      <p className={`text-2xl sm:text-[1.75rem] font-bold tracking-tight mt-2.5 tabular-nums font-mono ${toneClass}`}>
+      <p className={`text-2xl sm:text-[1.75rem] font-bold tracking-tight mt-2.5 tabular-nums font-display ${toneClass}`}>
         {value}
       </p>
       {detail && <p className="text-xs text-[var(--muted)] mt-1.5 leading-snug">{detail}</p>}
-    </Card>
+    </div>
   );
 }
 
@@ -441,6 +441,7 @@ export function ProgressRing({
           strokeDasharray={circ}
           strokeDashoffset={offset}
           strokeLinecap="round"
+          className="transition-[stroke-dashoffset] duration-300 ease-out"
         />
       </svg>
       <span className="text-xs font-mono font-semibold tabular-nums text-[var(--ink)]">{pct}%</span>

@@ -65,6 +65,7 @@ export function LiveExamRoom() {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<Submission | null>(null);
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
@@ -201,7 +202,7 @@ export function LiveExamRoom() {
       if (now - lastFlagTimeRef.current < 3000) return;
       lastFlagTimeRef.current = now;
       try {
-        await apiRequest(
+        const res = await apiRequest<{ autoSubmitted?: boolean; submission?: Submission }>(
           `/api/sessions/${session.id}/flag`,
           {
             method: 'POST',
@@ -209,14 +210,24 @@ export function LiveExamRoom() {
           },
           token
         );
-        pushToast({ title: 'Integrity Flag Recorded', message, severity: 'warning' });
+        if (res.autoSubmitted && res.submission) {
+          setReceipt(res.submission);
+          await refreshState();
+          pushToast({
+            title: 'Exam Auto-Submitted',
+            message: 'Integrity violation limit reached. Your answers were submitted automatically.',
+            severity: 'critical',
+          });
+        } else {
+          pushToast({ title: 'Integrity Flag Recorded', message, severity: 'warning' });
+        }
       } catch (err) {
         if (err instanceof ApiError && err.status === 410) {
           void handleExpiredError(err.message);
         }
       }
     },
-    [isActive, session, token, pushToast, handleExpiredError]
+    [isActive, session, token, pushToast, handleExpiredError, refreshState]
   );
 
   useEffect(() => {
@@ -461,6 +472,7 @@ export function LiveExamRoom() {
       <div className="min-h-[70vh] flex items-center justify-center p-6">
         <div className="max-w-md w-full">
           <EmptyState
+            illustration="no_exams"
             title="No Active Exam Session"
             description="Open your Exams Lobby to enter an assessment and launch your live exam room."
             action={
@@ -513,6 +525,8 @@ export function LiveExamRoom() {
         timeLeft={timeLeft}
         totalDurationSeconds={Math.max(60, exam.durationMinutes * 60)}
         saveStatus={saveStatus}
+        focusMode={focusMode}
+        onToggleFocusMode={() => setFocusMode((f) => !f)}
         onExit={() => setActivePage('student-dashboard')}
         onFullscreen={() => void requestFullscreen()}
         onOpenSubmit={() => setSubmitConfirmOpen(true)}
@@ -574,18 +588,20 @@ export function LiveExamRoom() {
           />
         </div>
 
-        <aside
-          className="hidden lg:block w-72 xl:w-80 shrink-0 border-l border-[var(--border)] bg-[var(--surface)] p-5 space-y-5 pb-safe"
-          aria-label="Question navigator"
-        >
-          {navigatorContent}
-        </aside>
+        {!focusMode && (
+          <aside
+            className="hidden lg:block w-72 xl:w-80 shrink-0 border-l border-[var(--border)] bg-[var(--surface)] p-5 space-y-5 pb-safe"
+            aria-label="Question navigator"
+          >
+            {navigatorContent}
+          </aside>
+        )}
       </div>
 
-      {/* Mobile slide-over Question Navigator drawer */}
+      {/* Slide-over Question Navigator drawer (mobile + Focus Mode quick drawer) */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex justify-end"
+          className={`fixed inset-0 z-50 ${focusMode ? 'flex' : 'lg:hidden flex'} justify-end`}
           role="dialog"
           aria-modal="true"
           aria-label="Question navigator drawer"
