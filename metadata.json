@@ -1,0 +1,7 @@
+{
+  "name": "ExamShield Pro",
+  "description": "Real-time secure online examination, live proctoring, AI-assisted rubric grading, and multi-tenant institutional oversight platform.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

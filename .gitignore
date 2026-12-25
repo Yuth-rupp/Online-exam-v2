@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Production builds
+dist/
+dist-server/
+
+# Runtime database & state (never commit secrets or user data)
+data/*.json
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/*.db
+data/*.db-wal
+data/*.db-shm
+!data/.gitkeep
+
+# Uploaded runtime files
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editors & IDEs
+.vscode/
+.idea/
+.fleet/
+.nova/
+.zed/
+
+# Test & coverage output
+coverage/
