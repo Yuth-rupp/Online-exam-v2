@@ -181,6 +181,7 @@ export const SCHEMA_SQL = `
     handshake_key TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('waiting_handshake', 'in_progress', 'flagged', 'submitted', 'force_ended')),
     camera_active INTEGER NOT NULL DEFAULT 1,
+    camera_state TEXT NOT NULL DEFAULT 'off',
     last_heartbeat_at TEXT NOT NULL,
     last_frame_label TEXT NOT NULL DEFAULT '',
     current_question_index INTEGER NOT NULL DEFAULT 0,

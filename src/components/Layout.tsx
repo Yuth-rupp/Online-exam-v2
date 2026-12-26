@@ -21,6 +21,7 @@ import { useApp } from '../context/AppContext';
 import { apiRequest } from '../lib/api';
 import { getRouteByPageId } from '../lib/routes';
 import { roleLabel } from '../lib/utils';
+import { MobileBottomNav } from './layout/MobileBottomNav';
 import { SidebarNav, type NavItem } from './layout/SidebarNav';
 import { TopHeader } from './layout/TopHeader';
 
@@ -166,14 +167,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       <div className="flex-1 flex min-h-0">
         {!isExamRoom && (
-          <aside className={`no-print hidden lg:block shrink-0 transition-all duration-200 ${sidebarCollapsed ? 'w-16' : 'w-[244px]'}`}>
+          <aside className={`no-print hidden lg:block shrink-0 transition-[width] duration-150 ${sidebarCollapsed ? 'w-16' : 'w-[244px]'}`}>
             <div className="sticky top-0 h-screen">{sidebar}</div>
           </aside>
         )}
 
         {mobileMenuOpen && !isExamRoom && (
           <div className="no-print fixed inset-0 z-40 lg:hidden flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
-            <div className="w-[260px] max-w-[82vw] h-full shadow-2xl">
+            <div className="w-[268px] max-w-[82vw] h-full border-r border-[var(--border-strong)]">
               <SidebarNav
                 platformName={platformName}
                 user={user}
@@ -185,7 +186,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 presence={user ? presenceMap[user.id] : undefined}
               />
             </div>
-            <div className="flex-1 bg-[#0B0D14]/65 backdrop-blur-[2px]" onClick={() => setMobileMenuOpen(false)} />
+            <div className="flex-1 bg-[#100D1F]/70" onClick={() => setMobileMenuOpen(false)} />
           </div>
         )}
 
@@ -220,21 +221,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
           {data?.globalSettings.maintenanceMode && !isExamRoom && (
             <div
               role="status"
-              className="no-print bg-[#F59E0B]/12 border-b border-[#F59E0B]/30 px-4 lg:px-8 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-[#B45309] dark:text-[#FBBF24]"
+              className="no-print bg-[var(--amber-soft)] border-b border-[var(--amber-border)] px-4 lg:px-8 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-[var(--amber-ink)]"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  {user?.role === 'super_admin' || user?.role === 'admin'
-                    ? 'Maintenance Mode is active — administrators have full access while new student exam starts are paused.'
-                    : 'Scheduled Maintenance Mode is active. New exam sessions are temporarily paused until maintenance finishes.'}
-                </span>
-              </div>
+              <span className="truncate">
+                {user?.role === 'super_admin' || user?.role === 'admin'
+                  ? 'Maintenance Mode is active — admins have full access while new student exam starts are paused.'
+                  : 'Scheduled Maintenance Mode is active. New exam sessions are temporarily paused.'}
+              </span>
               {user?.role === 'super_admin' && (
                 <button
                   type="button"
                   onClick={() => setActivePage('superadmin-settings')}
-                  className="shrink-0 underline font-semibold hover:opacity-80 cursor-pointer"
+                  className="shrink-0 underline font-semibold hover:opacity-80 cursor-pointer min-h-[32px]"
                 >
                   Manage
                 </button>
@@ -247,13 +245,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
             className={
               isExamRoom
                 ? 'flex-1 min-h-0'
-                : 'flex-1 px-4 py-6 pb-safe lg:px-8 lg:py-7 max-w-[1360px] w-full mx-auto overflow-x-clip'
+                : 'flex-1 px-4 py-6 pb-mobile-nav lg:px-8 lg:py-7 max-w-[1360px] w-full mx-auto overflow-x-clip'
             }
           >
             {children}
           </main>
         </div>
       </div>
+
+      {!isExamRoom && (
+        <MobileBottomNav
+          items={navItems}
+          activePage={activePage}
+          onNavigate={handleNav}
+          onOpenMenu={() => setMobileMenuOpen(true)}
+        />
+      )}
     </div>
   );
 }

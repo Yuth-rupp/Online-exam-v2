@@ -144,6 +144,8 @@ export interface IntegrityFlag {
   clientTimestamp?: string;
 }
 
+export type CameraState = 'on' | 'blocked' | 'not_found' | 'disconnected' | 'off';
+
 export interface ExamSession {
   id: string;
   examId: string;
@@ -151,8 +153,11 @@ export interface ExamSession {
   handshakeKey: string;
   status: 'waiting_handshake' | 'in_progress' | 'flagged' | 'submitted' | 'force_ended';
   cameraActive: boolean;
+  cameraState?: CameraState;
   lastHeartbeatAt: string;
   lastFrameLabel: string;
+  lastSnapshotAt?: string | null;
+  snapshotCount?: number;
   currentQuestionIndex: number;
   totalQuestions: number;
   answeredCount: number;

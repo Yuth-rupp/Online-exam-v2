@@ -22,6 +22,11 @@ import {
 } from '../services/access.ts';
 import { finalizeSubmissionFromSession } from '../services/examEngine.ts';
 import { emitAudit, emitNotification } from '../services/events.ts';
+import {
+  getSessionSnapshots,
+  SNAPSHOT_MAX_FRAMES_PER_SESSION,
+  SNAPSHOT_RETENTION_MINUTES,
+} from '../services/proctorSnapshots.ts';
 import { getState, newId, saveState } from '../store.ts';
 import type { CriterionScore } from '../types.ts';
 
@@ -934,5 +939,35 @@ teacherRouter.post(
     } catch (err) {
       sendError(res, 502, 'AI_SERVICE_ERROR', err instanceof Error ? err.message : 'Unable to generate AI cohort summary.');
     }
+  }
+);
+
+// Proctor-only webcam snapshot retrieval (strictly scoped to the exam's owner teacher, scoped admin, or super_admin)
+teacherRouter.get(
+  '/sessions/:id/snapshots',
+  requireAuth,
+  requireRole('teacher', 'admin', 'super_admin'),
+  (req: AuthedRequest, res) => {
+    const state = getState();
+    const session = state.sessions.find((s) => s.id === String(req.params.id));
+    if (!session) {
+      sendError(res, 404, 'SESSION_NOT_FOUND', 'Session not found.');
+      return;
+    }
+    if (!canManageSession(state, req.user!, session)) {
+      sendError(res, 403, 'FORBIDDEN', 'You do not have permission to view camera snapshots for this exam.');
+      return;
+    }
+    const frames = getSessionSnapshots(session.id);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      sessionId: session.id,
+      cameraState: session.cameraState || (session.cameraActive ? 'on' : 'off'),
+      lastFrameLabel: session.lastFrameLabel,
+      lastSnapshotAt: frames[0]?.capturedAt ?? null,
+      retentionMinutes: SNAPSHOT_RETENTION_MINUTES,
+      maxFramesPerSession: SNAPSHOT_MAX_FRAMES_PER_SESSION,
+      frames,
+    });
   }
 );

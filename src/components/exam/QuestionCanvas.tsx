@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, Flag, Send, ZoomIn } from 'lucide-react';
 import { resolveExamImage } from '../../lib/assets';
 import type { Question } from '../../types';
 import { CsvPreviewTable } from '../CsvPreviewTable';
-import { Button } from '../ui';
+import { AnswerBubble, Button } from '../ui';
 import type { SaveStatus } from './ExamHeaderTimer';
 
 interface QuestionCanvasProps {
@@ -68,9 +68,9 @@ export function QuestionCanvas({
           type="button"
           aria-pressed={isFlagged}
           onClick={onToggleFlag}
-          className={`px-3.5 h-10 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer self-start transition-colors ${
+          className={`px-3.5 min-h-[44px] sm:min-h-[40px] rounded-xl border text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer self-start transition-colors ${
             isFlagged
-              ? 'border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#B45309] dark:text-[#FBBF24]'
+              ? 'border-[var(--coral-border)] bg-[var(--coral-soft)] text-[var(--coral-ink)]'
               : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)]'
           }`}
         >
@@ -124,26 +124,24 @@ export function QuestionCanvas({
                 role="radio"
                 aria-checked={selected}
                 onClick={() => onAnswerChange(opt)}
-                className={`group w-full text-left p-4 min-h-[58px] rounded-2xl border transition-all duration-150 flex items-center justify-between gap-3 cursor-pointer ${
+                className={`group w-full text-left p-4 min-h-[60px] rounded-2xl border transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                   selected
-                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] shadow-[0_0_0_1px_var(--brand)]'
-                    : `${borderClass} bg-[var(--surface)] hover:border-[var(--brand)]/45 hover:bg-[var(--surface-2)]/40`
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)]'
+                    : `${borderClass} bg-[var(--surface)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-2)]`
                 }`}
               >
                 <span className="flex items-start gap-3.5 min-w-0">
-                  <span
-                    className={`w-8 h-8 rounded-xl border text-xs font-mono font-bold flex items-center justify-center shrink-0 transition-colors ${
-                      selected
-                        ? 'border-[var(--brand)] bg-[var(--brand)] text-white dark:text-[#0B0D14]'
-                        : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)] group-hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {letter}
+                  <span className="pt-0.5 shrink-0">
+                    <AnswerBubble
+                      state={selected ? 'filled' : 'empty'}
+                      size="md"
+                      label={letter}
+                    />
                   </span>
                   <span
                     className={`${
                       largeFont ? 'text-base' : 'text-sm'
-                    } text-[var(--ink)] font-medium leading-relaxed pt-1`}
+                    } text-[var(--ink)] font-medium leading-relaxed pt-0.5`}
                   >
                     {opt}
                   </span>

@@ -21,7 +21,16 @@ import {
   validateAndRecordFlags,
 } from '../services/examEngine.ts';
 import { emitAudit, emitNotification } from '../services/events.ts';
+import {
+  CAMERA_STATE_LABELS,
+  getSessionSnapshotMeta,
+  recordSessionSnapshot,
+  SNAPSHOT_MAX_FRAMES_PER_SESSION,
+  SNAPSHOT_RETENTION_MINUTES,
+  validateSnapshotDataUrl,
+} from '../services/proctorSnapshots.ts';
 import { getState, newId, saveSessionHeartbeat, saveSessionProgress, saveState, stripPassword } from '../store.ts';
+import type { CameraState } from '../types.ts';
 
 export const studentRouter = Router();
 
@@ -111,11 +120,14 @@ studentRouter.post('/notifications/:id/read', requireAuth, writeLimiter, (req: A
   res.json({ ok: true });
 });
 
+const cameraStateSchema = z.enum(['on', 'blocked', 'not_found', 'disconnected', 'off']);
+
 // Register proctor handshake key
 const registerKeySchema = z.object({
   examId: z.string().min(1),
   accessCode: z.string().trim().max(32).optional(),
   cameraActive: z.boolean().optional(),
+  cameraState: cameraStateSchema.optional(),
 });
 
 studentRouter.post(
@@ -167,15 +179,20 @@ studentRouter.post(
       const now = new Date();
       const handshakeKey = `HK-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
       const autoUnlocked = !(exam.requiresHandshake && policy.requireProctorHandshake);
+      const initialCameraState: CameraState =
+        (req.body.cameraState as CameraState | undefined) || (req.body.cameraActive ? 'on' : 'off');
       session = {
         id: newId('ses'),
         examId: exam.id,
         studentId: req.user!.id,
         handshakeKey,
         status: autoUnlocked ? 'in_progress' : 'waiting_handshake',
-        cameraActive: Boolean(req.body.cameraActive ?? false),
+        cameraActive: initialCameraState === 'on',
+        cameraState: initialCameraState,
         lastHeartbeatAt: now.toISOString(),
-        lastFrameLabel: req.body.cameraActive ? 'Webcam check-in reported' : 'Heartbeat only (no camera)',
+        lastFrameLabel: CAMERA_STATE_LABELS[initialCameraState],
+        lastSnapshotAt: null,
+        snapshotCount: 0,
         currentQuestionIndex: 0,
         totalQuestions: examQuestions.length,
         answeredCount: 0,
@@ -239,6 +256,7 @@ studentRouter.post(
 // Heartbeat with server-authoritative remaining seconds
 const heartbeatSchema = z.object({
   cameraActive: z.boolean().optional(),
+  cameraState: cameraStateSchema.optional(),
   frameLabel: z.string().max(120).optional(),
 });
 
@@ -260,11 +278,23 @@ studentRouter.post('/sessions/:id/heartbeat', requireAuth, writeLimiter, validat
   const exam = state.exams.find((e) => e.id === session.examId);
   const instId = getInstitutionIdForSession(state, session);
   const nowMs = Date.now();
+  const nextCameraState: CameraState =
+    (req.body.cameraState as CameraState | undefined) ||
+    (req.body.cameraActive !== undefined
+      ? req.body.cameraActive
+        ? 'on'
+        : 'off'
+      : session.cameraState || (session.cameraActive ? 'on' : 'off'));
   session.lastHeartbeatAt = new Date(nowMs).toISOString();
-  session.cameraActive = Boolean(req.body.cameraActive ?? session.cameraActive);
-  session.lastFrameLabel = req.body.frameLabel || 'Heartbeat received';
+  session.cameraState = nextCameraState;
+  session.cameraActive = nextCameraState === 'on';
+  session.lastFrameLabel = req.body.frameLabel || CAMERA_STATE_LABELS[nextCameraState];
   session.timeRemainingSeconds = computeSessionRemainingSeconds(session, nowMs);
   saveSessionHeartbeat(session);
+
+  const meta = getSessionSnapshotMeta(session.id, nowMs);
+  session.lastSnapshotAt = meta.lastCapturedAt;
+  session.snapshotCount = meta.count;
 
   const presenceState =
     session.status === 'in_progress' || session.status === 'flagged' ? 'in_exam' : 'online';
@@ -276,6 +306,9 @@ studentRouter.post('/sessions/:id/heartbeat', requireAuth, writeLimiter, validat
       lastHeartbeatAt: session.lastHeartbeatAt,
       lastFrameLabel: session.lastFrameLabel,
       cameraActive: session.cameraActive,
+      cameraState: session.cameraState,
+      lastSnapshotAt: meta.lastCapturedAt,
+      snapshotCount: meta.count,
       timeRemainingSeconds: session.timeRemainingSeconds,
       serverNow: new Date(nowMs).toISOString(),
     },
@@ -287,7 +320,138 @@ studentRouter.post('/sessions/:id/heartbeat', requireAuth, writeLimiter, validat
       targetDepartmentId: exam?.departmentId || null,
     }
   );
-  res.json({ ok: true, timeRemainingSeconds: session.timeRemainingSeconds, serverNow: new Date(nowMs).toISOString() });
+  res.json({
+    ok: true,
+    cameraState: session.cameraState,
+    timeRemainingSeconds: session.timeRemainingSeconds,
+    serverNow: new Date(nowMs).toISOString(),
+  });
+});
+
+// Upload compressed webcam snapshot or report honest camera state (student owner only)
+const snapshotSchema = z.object({
+  cameraState: cameraStateSchema,
+  imageDataUrl: z.string().max(110_000).optional(),
+  frameLabel: z.string().trim().max(120).optional(),
+});
+
+studentRouter.post('/sessions/:id/snapshot', requireAuth, writeLimiter, validateBody(snapshotSchema), (req: AuthedRequest, res) => {
+  const state = getState();
+  const session = state.sessions.find((s) => s.id === String(req.params.id));
+  if (!session) {
+    sendError(res, 404, 'SESSION_NOT_FOUND', 'Session not found.');
+    return;
+  }
+  if (session.studentId !== req.user!.id) {
+    sendError(res, 403, 'FORBIDDEN', 'Only the student owning this session can submit camera snapshots.');
+    return;
+  }
+  if (session.status === 'submitted' || session.status === 'force_ended') {
+    sendError(res, 409, 'SESSION_LOCKED', 'Session has already ended.');
+    return;
+  }
+
+  const exam = state.exams.find((e) => e.id === session.examId);
+  const instId = getInstitutionIdForSession(state, session);
+  const nowMs = Date.now();
+
+  if (
+    (session.status === 'in_progress' || session.status === 'flagged') &&
+    isSessionExpired(session, nowMs)
+  ) {
+    const submission = finalizeSubmissionFromSession(
+      session.id,
+      session.examId,
+      session.studentId,
+      session.draftAnswers,
+      false,
+      'Automatically submitted when the server-verified exam timer expired.'
+    );
+    broadcastEvent(
+      'EXAM_STREAM_EVENT',
+      { eventType: 'submitted', sessionId: session.id, session, submission },
+      {
+        targetUserId: session.studentId,
+        targetExamOwnerId: exam?.teacherId ?? null,
+        targetRoles: ['admin', 'super_admin'],
+        targetInstitutionId: instId || null,
+        targetDepartmentId: exam?.departmentId || null,
+      }
+    );
+    sendError(res, 410, 'EXAM_EXPIRED', 'Exam timer expired. Your saved answers were automatically submitted.', {
+      submission,
+    });
+    return;
+  }
+
+  const nextCameraState = req.body.cameraState as CameraState;
+  let lastSnapshotAt: string | null = getSessionSnapshotMeta(session.id, nowMs).lastCapturedAt;
+  let snapshotCount = getSessionSnapshotMeta(session.id, nowMs).count;
+
+  if (nextCameraState === 'on') {
+    const validated = validateSnapshotDataUrl(req.body.imageDataUrl);
+    if (!validated.ok) {
+      sendError(res, 400, 'INVALID_SNAPSHOT', validated.error);
+      return;
+    }
+    const stored = recordSessionSnapshot({
+      sessionId: session.id,
+      dataUrl: validated.dataUrl,
+      mimeType: validated.mimeType,
+      byteSize: validated.byteSize,
+      nowMs,
+    });
+    lastSnapshotAt = stored.frame.capturedAt;
+    snapshotCount = stored.frameCount;
+  }
+
+  session.lastHeartbeatAt = new Date(nowMs).toISOString();
+  session.cameraState = nextCameraState;
+  session.cameraActive = nextCameraState === 'on';
+  session.lastFrameLabel = req.body.frameLabel || CAMERA_STATE_LABELS[nextCameraState];
+  session.lastSnapshotAt = lastSnapshotAt;
+  session.snapshotCount = snapshotCount;
+  session.timeRemainingSeconds = computeSessionRemainingSeconds(session, nowMs);
+  saveSessionHeartbeat(session);
+
+  const presenceState =
+    session.status === 'in_progress' || session.status === 'flagged' ? 'in_exam' : 'online';
+  updatePresence(req.user!, presenceState, session.id, session.examId);
+
+  // Broadcast metadata ONLY — never send image bytes over SSE
+  broadcastEvent(
+    'STUDENT_FRAME_SUBMITTED',
+    {
+      sessionId: session.id,
+      lastHeartbeatAt: session.lastHeartbeatAt,
+      lastFrameLabel: session.lastFrameLabel,
+      cameraActive: session.cameraActive,
+      cameraState: session.cameraState,
+      lastSnapshotAt,
+      snapshotCount,
+      timeRemainingSeconds: session.timeRemainingSeconds,
+      serverNow: new Date(nowMs).toISOString(),
+    },
+    {
+      targetUserId: session.studentId,
+      targetExamOwnerId: exam?.teacherId ?? null,
+      targetRoles: ['admin', 'super_admin'],
+      targetInstitutionId: instId || null,
+      targetDepartmentId: exam?.departmentId || null,
+    }
+  );
+
+  res.json({
+    ok: true,
+    cameraState: nextCameraState,
+    frameLabel: session.lastFrameLabel,
+    lastSnapshotAt,
+    snapshotCount,
+    retentionMinutes: SNAPSHOT_RETENTION_MINUTES,
+    maxFramesPerSession: SNAPSHOT_MAX_FRAMES_PER_SESSION,
+    timeRemainingSeconds: session.timeRemainingSeconds,
+    serverNow: new Date(nowMs).toISOString(),
+  });
 });
 
 // Autosave progress with server-authoritative deadline enforcement

@@ -45,7 +45,7 @@ export function CommandPalette() {
           group: 'Navigate',
           label: route.title,
           hint: route.section,
-          icon: <ArrowRight className="w-3.5 h-3.5" />,
+          icon: <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />,
           run: () => setActivePage(route.pageId),
         });
       }
@@ -55,7 +55,7 @@ export function CommandPalette() {
       id: 'act-theme',
       group: 'Preferences',
       label: darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-      icon: darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />,
+      icon: darkMode ? <Sun className="w-3.5 h-3.5" aria-hidden="true" /> : <Moon className="w-3.5 h-3.5" aria-hidden="true" />,
       run: toggleDarkMode,
     });
 
@@ -64,14 +64,14 @@ export function CommandPalette() {
         id: 'act-password',
         group: 'Account',
         label: 'Change Password',
-        icon: <KeyRound className="w-3.5 h-3.5" />,
+        icon: <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />,
         run: () => openAuthModal('password'),
       });
       items.push({
         id: 'act-logout',
         group: 'Account',
         label: 'Sign Out',
-        icon: <LogOut className="w-3.5 h-3.5" />,
+        icon: <LogOut className="w-3.5 h-3.5" aria-hidden="true" />,
         run: () => void logout(),
       });
     } else {
@@ -79,7 +79,7 @@ export function CommandPalette() {
         id: 'act-login',
         group: 'Account',
         label: 'Sign In',
-        icon: <LogIn className="w-3.5 h-3.5" />,
+        icon: <LogIn className="w-3.5 h-3.5" aria-hidden="true" />,
         run: () => openAuthModal('login'),
       });
     }
@@ -133,7 +133,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-[80] bg-[#0B0D14]/70 backdrop-blur-[2px] flex items-start justify-center pt-[12vh] p-4"
+      className="fixed inset-0 z-[80] bg-[#100D1F]/72 flex items-start justify-center pt-[10vh] p-4"
       onClick={() => setCommandPaletteOpen(false)}
     >
       <div
@@ -141,7 +141,7 @@ export function CommandPalette() {
         aria-modal="true"
         aria-label="Command palette"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-[var(--elevated-shadow)] overflow-hidden"
+        className="w-full max-w-lg bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl shadow-[var(--elevated-shadow)] overflow-hidden"
       >
         <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-[var(--border)]">
           <Search className="w-4 h-4 text-[var(--brand)] shrink-0" aria-hidden="true" />
@@ -149,11 +149,11 @@ export function CommandPalette() {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={user ? 'Jump to any page or action...' : 'Search commands...'}
+            placeholder={user ? 'Jump to a page or action...' : 'Search commands...'}
             aria-label="Search commands"
             className="flex-1 bg-transparent text-base sm:text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none"
           />
-          <kbd className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)]">
+          <kbd className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)]">
             ESC
           </kbd>
         </div>
@@ -164,7 +164,7 @@ export function CommandPalette() {
           ) : (
             grouped.map(([groupName, entries]) => (
               <div key={groupName} className="space-y-0.5">
-                <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                <p className="px-3 py-1 text-[11px] font-semibold text-[var(--muted)]">
                   {groupName}
                 </p>
                 {entries.map(({ action, flatIndex }) => {
@@ -178,17 +178,28 @@ export function CommandPalette() {
                         action.run();
                         setCommandPaletteOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[40px] rounded-xl text-left text-xs transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-xl text-left text-xs transition-colors cursor-pointer ${
                         isActive
-                          ? 'bg-[var(--brand-soft)] text-[var(--ink)]'
-                          : 'text-[var(--ink)] hover:bg-[var(--surface-2)]'
+                          ? 'bg-[var(--brand-soft)] text-[var(--ink)] border border-[var(--brand-border)]'
+                          : 'text-[var(--ink)] border border-transparent hover:bg-[var(--surface-2)]'
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-[var(--brand)] shrink-0">{action.icon}</span>
-                        <span className="font-medium truncate">{action.label}</span>
+                        <span
+                          aria-hidden="true"
+                          className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
+                            isActive
+                              ? 'bg-[var(--brand)] border-[var(--brand)] text-white dark:text-[#100D1F]'
+                              : 'border-[var(--border-strong)] text-[var(--muted)]'
+                          }`}
+                        >
+                          {action.icon}
+                        </span>
+                        <span className="font-semibold truncate">{action.label}</span>
                       </span>
-                      <span className="text-[11px] text-[var(--muted)] shrink-0">{action.hint || action.group}</span>
+                      <span className="text-[11px] text-[var(--muted)] shrink-0">
+                        {action.hint || action.group}
+                      </span>
                     </button>
                   );
                 })}
@@ -197,18 +208,18 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div className="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--surface-2)]/50 flex items-center justify-between text-[11px] text-[var(--muted)]">
+        <div className="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between text-[11px] text-[var(--muted)]">
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1">
               <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px]">↑↓</kbd>
-              Navigate
+              Move
             </span>
             <span className="inline-flex items-center gap-1">
               <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px]">↵</kbd>
-              Select
+              Open
             </span>
           </div>
-          <span className="font-mono text-[10px]">⌘K Quick Actions</span>
+          <span className="font-mono text-[10px]">⌘K</span>
         </div>
       </div>
     </div>

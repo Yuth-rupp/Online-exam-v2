@@ -14,12 +14,13 @@ import { useApp } from '../../context/AppContext';
 import { apiRequest } from '../../lib/api';
 import { formatDateTime } from '../../lib/utils';
 import { EmptyState, KpiCard, StatusText } from '../../components/StateCards';
-import { Badge, Button } from '../../components/ui';
+import { Button } from '../../components/ui';
 
 export function StudentDashboard() {
-  const { data, user, token, setActivePage, setActiveExamId, pushToast, refreshState } = useApp();
+  const { data, user, token, setActivePage, setActiveExamId, pushToast, refreshState, getServerNowMs } = useApp();
   const [quickCode, setQuickCode] = useState('');
   const [showHidden, setShowHidden] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const mySubmissions = useMemo(
     () => (data && user ? data.submissions.filter((s) => s.studentId === user.id) : []),
@@ -56,8 +57,31 @@ export function StudentDashboard() {
     if (!data) return undefined;
     const live = data.exams.find((e) => e.status === 'live' && !hiddenIds.has(e.id));
     if (live) return live;
-    return data.exams.find((e) => e.status === 'scheduled' && !hiddenIds.has(e.id));
+    return data.exams
+      .filter((e) => e.status === 'scheduled' && !hiddenIds.has(e.id))
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
   }, [data, hiddenIds]);
+
+  React.useEffect(() => {
+    if (!nextUpExam || nextUpExam.status !== 'scheduled' || myActiveSession) return;
+    const tick = () => setNowMs(getServerNowMs());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [nextUpExam, myActiveSession, getServerNowMs]);
+
+  const countdownLabel = useMemo(() => {
+    if (!nextUpExam || nextUpExam.status !== 'scheduled') return null;
+    const deltaSec = Math.max(0, Math.floor((Date.parse(nextUpExam.startsAt) - nowMs) / 1000));
+    if (deltaSec <= 0) return 'Starting now';
+    const d = Math.floor(deltaSec / 86400);
+    const h = Math.floor((deltaSec % 86400) / 3600);
+    const m = Math.floor((deltaSec % 3600) / 60);
+    const s = deltaSec % 60;
+    if (d > 0) return `${d}d ${h}h ${m}m`;
+    if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }, [nextUpExam, nowMs]);
 
   const handleToggleHidden = async (examId: string) => {
     try {
@@ -112,19 +136,19 @@ export function StudentDashboard() {
       {/* Greeting & Quick Join */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-mono font-semibold text-[var(--brand)]">
+          <p className="text-xs font-mono font-semibold text-[var(--muted)]">
             {user.institutionalId}
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold font-display tracking-tight text-[var(--ink)] mt-0.5">
+          <h1 className="text-2xl sm:text-3xl font-extrabold font-display tracking-tight text-[var(--ink)] mt-0.5 text-balance">
             Welcome back, {user.firstName}
           </h1>
           <p className="text-sm text-[var(--muted)] mt-1">
-            Check upcoming exams, enter live rooms, and track your grades.
+            Your next exam, check-in status, and recent grades.
           </p>
         </div>
 
         <form onSubmit={handleQuickJoin} className="flex items-center gap-2">
-          <div className="relative">
+          <div className="relative flex-1 sm:flex-initial">
             <KeyRound
               className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
@@ -134,7 +158,7 @@ export function StudentDashboard() {
               onChange={(e) => setQuickCode(e.target.value)}
               placeholder="Find exam or course"
               aria-label="Find exam or course"
-              className="field-input pl-9 pr-3 py-2 text-xs w-44"
+              className="field-input pl-9 pr-3 py-2 min-h-[44px] sm:min-h-[38px] text-xs w-full sm:w-48"
             />
           </div>
           <Button type="submit" size="sm">
@@ -143,81 +167,104 @@ export function StudentDashboard() {
         </form>
       </div>
 
-      {/* Hero Next Up / Active Exam Card */}
+      {/* Primary Focus: Active Session or Next Exam with Real Countdown */}
       {myActiveSession ? (
-        <section className="soft-card p-6 border-[var(--brand)]/35 bg-gradient-to-br from-[var(--brand-soft)] via-[var(--surface)] to-[var(--surface)]">
+        <section className="rounded-2xl p-6 bg-[var(--lime)] text-[#17132B] border border-[#17132B]/15">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="space-y-2.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="lime" dot>
-                  {myActiveSession.status === 'waiting_handshake' ? 'Waiting for Proctor' : 'Active Exam'}
-                </Badge>
-                <span className="text-xs font-mono text-[var(--muted)] tabular-nums">
-                  Key {myActiveSession.handshakeKey} · Trust {myActiveSession.trustScore}%
-                </span>
-              </div>
-              <h2 className="text-xl font-extrabold font-display text-[var(--ink)] tracking-tight">
+            <div className="space-y-2 min-w-0">
+              <p className="text-xs font-mono font-bold tabular-nums opacity-80">
+                {myActiveSession.status === 'waiting_handshake' ? 'Waiting for proctor approval' : 'Exam in progress'} · Key {myActiveSession.handshakeKey}
+              </p>
+              <h2 className="text-xl sm:text-2xl font-extrabold font-display tracking-tight">
                 {activeSessionExam?.title || 'Live Assessment'}
               </h2>
-              <p className="text-xs text-[var(--muted)] max-w-xl leading-relaxed">
+              <p className="text-xs opacity-85 max-w-xl leading-relaxed">
                 {myActiveSession.status === 'waiting_handshake'
-                  ? 'Your handshake key is registered. Open the lobby to enter as soon as your proctor approves.'
-                  : 'Your answers autosave continuously. Jump straight back into your live exam room.'}
+                  ? 'Open the lobby to enter as soon as your proctor approves your room key.'
+                  : 'Answers autosave to the server and your device. Return straight to your answer sheet.'}
               </p>
             </div>
-            <Button
-              size="lg"
+            <button
+              type="button"
               onClick={() => {
                 setActiveExamId(myActiveSession.examId);
                 setActivePage(myActiveSession.status === 'waiting_handshake' ? 'student-exams' : 'live-exam-room');
               }}
-              className="shrink-0"
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 px-6 rounded-xl bg-[#17132B] text-white text-sm font-bold hover:bg-[#241E40] transition-colors cursor-pointer shrink-0"
             >
               {myActiveSession.status === 'waiting_handshake' ? 'Open Lobby' : 'Resume Exam'}
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Button>
+            </button>
           </div>
         </section>
       ) : nextUpExam ? (
-        <section className="soft-card p-6">
+        <section
+          className={`rounded-2xl p-6 border ${
+            nextUpExam.status === 'live'
+              ? 'bg-[var(--lime)] text-[#17132B] border-[#17132B]/15'
+              : 'bg-[var(--surface)] text-[var(--ink)] border-[var(--border-strong)]'
+          }`}
+        >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div className="space-y-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={nextUpExam.status === 'live' ? 'lime' : 'amber'} dot={nextUpExam.status === 'live'}>
-                  {nextUpExam.status === 'live' ? 'Live Now' : 'Next Up'}
-                </Badge>
-                <span className="text-xs font-mono text-[var(--muted)] tabular-nums">
-                  {nextUpCourse?.code || 'EXAM'} · {nextUpExam.durationMinutes} min · {nextUpExam.requiresHandshake ? 'Proctor check-in' : 'Direct entry'}
-                </span>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold tabular-nums opacity-80">
+                <span>{nextUpExam.status === 'live' ? 'Open now' : 'Next exam'}</span>
+                <span aria-hidden="true">·</span>
+                <span>{nextUpCourse?.code || 'EXAM'}</span>
+                <span aria-hidden="true">·</span>
+                <span>{nextUpExam.durationMinutes} min</span>
               </div>
-              <h2 className="text-xl font-extrabold font-display text-[var(--ink)] tracking-tight">
+              <h2 className="text-xl sm:text-2xl font-extrabold font-display tracking-tight">
                 {nextUpExam.title}
               </h2>
-              <p className="text-xs text-[var(--muted)] max-w-xl leading-relaxed">
-                Starts {formatDateTime(nextUpExam.startsAt)} · Passing score {nextUpExam.passingPercent}%
+              <p className="text-xs opacity-80 max-w-xl leading-relaxed">
+                Starts {formatDateTime(nextUpExam.startsAt)} · {nextUpExam.requiresHandshake ? 'Proctor check-in required' : 'Direct entry'}
               </p>
             </div>
-            <Button
-              size="lg"
-              onClick={() => {
-                setActiveExamId(nextUpExam.id);
-                setActivePage('student-exams');
-              }}
-              className="shrink-0"
-            >
-              {nextUpExam.status === 'live' ? 'Enter Exam' : 'View Details'}
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Button>
+            <div className="flex flex-wrap items-center gap-4 shrink-0">
+              {countdownLabel && (
+                <div className="text-left md:text-right">
+                  <p className="text-[11px] font-medium text-[var(--muted)]">Starts in</p>
+                  <p className="font-mono text-2xl font-extrabold tabular-nums text-[var(--ink)]">
+                    {countdownLabel}
+                  </p>
+                </div>
+              )}
+              {nextUpExam.status === 'live' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveExamId(nextUpExam.id);
+                    setActivePage('student-exams');
+                  }}
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 px-6 rounded-xl bg-[#17132B] text-white text-sm font-bold hover:bg-[#241E40] transition-colors cursor-pointer"
+                >
+                  Enter Exam
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              ) : (
+                <Button
+                  size="lg"
+                  onClick={() => {
+                    setActiveExamId(nextUpExam.id);
+                    setActivePage('student-exams');
+                  }}
+                >
+                  View Checklist
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
           </div>
         </section>
       ) : null}
 
-      {/* Bento KPI Strip */}
+      {/* Flat KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
-          label="Live Exams"
+          label="Live exams"
           value={data.exams.filter((e) => e.status === 'live').length}
-          detail="Open for entry right now"
+          detail="Open for entry"
           tone="indigo"
           icon={<Radio className="w-4 h-4" />}
         />
@@ -228,17 +275,17 @@ export function StudentDashboard() {
           icon={<CheckCircle2 className="w-4 h-4" />}
         />
         <KpiCard
-          label="Average Score"
+          label="Average score"
           value={avgScore}
-          detail="Across graded exams"
+          detail="Graded exams"
           tone="emerald"
           icon={<Award className="w-4 h-4" />}
         />
         <KpiCard
-          label="Integrity Score"
-          value={myActiveSession ? `${myActiveSession.trustScore}%` : '100%'}
-          detail="Latest proctoring status"
-          tone={myActiveSession && myActiveSession.trustScore < 80 ? 'amber' : 'emerald'}
+          label="Trust score"
+          value={myActiveSession ? `${myActiveSession.trustScore}%` : '—'}
+          detail={myActiveSession ? 'Active session' : 'No active session'}
+          tone={myActiveSession && myActiveSession.trustScore < 80 ? 'amber' : 'default'}
           icon={<ShieldCheck className="w-4 h-4" />}
         />
       </div>
@@ -270,7 +317,7 @@ export function StudentDashboard() {
             <div className="soft-card overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-2)]/60 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider">
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-2)] text-[11px] font-semibold text-[var(--muted)]">
                     <th className="py-3 px-4">Assessment</th>
                     <th className="py-3 px-4">Course</th>
                     <th className="py-3 px-4">Window</th>
@@ -288,7 +335,7 @@ export function StudentDashboard() {
                     return (
                       <tr
                         key={exam.id}
-                        className="h-[52px] hover:bg-[var(--surface-2)]/45 transition-colors"
+                        className="h-[54px] hover:bg-[var(--surface-2)]/60 transition-colors"
                       >
                         <td className="py-3 px-4">
                           <p className="font-semibold text-[var(--ink)]">{exam.title}</p>
@@ -306,11 +353,9 @@ export function StudentDashboard() {
                           {exam.requiresHandshake ? 'Proctor check-in' : 'Direct entry'}
                         </td>
                         <td className="py-3 px-4">
-                          {exam.status === 'live' ? (
-                            <Badge variant="lime" dot>Live</Badge>
-                          ) : (
-                            <StatusText tone={statusTone}>{exam.status.toUpperCase()}</StatusText>
-                          )}
+                          <StatusText tone={statusTone}>
+                            {exam.status === 'live' ? 'Live' : exam.status === 'scheduled' ? 'Scheduled' : exam.status}
+                          </StatusText>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
                           <button
@@ -343,7 +388,7 @@ export function StudentDashboard() {
         {/* Recent Scores Card */}
         <section className="xl:col-span-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold font-display text-[var(--ink)]">Recent Scores</h2>
+            <h2 className="text-sm font-bold font-display text-[var(--ink)]">Recent scores</h2>
             <button
               type="button"
               onClick={() => setActivePage('student-history')}
@@ -370,7 +415,7 @@ export function StudentDashboard() {
                     key={sub.id}
                     type="button"
                     onClick={() => setActivePage('student-history')}
-                    className="w-full text-left p-4 hover:bg-[var(--surface-2)]/50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                    className="w-full text-left p-4 min-h-[56px] hover:bg-[var(--surface-2)] transition-colors flex items-center justify-between gap-3 cursor-pointer"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-[var(--ink)] truncate">
@@ -387,13 +432,13 @@ export function StudentDashboard() {
                       <span
                         className={`text-[10px] font-semibold ${
                           sub.status !== 'graded'
-                            ? 'text-[#B45309] dark:text-[#FBBF24]'
+                            ? 'text-[var(--amber-ink)]'
                             : sub.passed
-                              ? 'text-[#047857] dark:text-[#34D399]'
-                              : 'text-[#BE123C] dark:text-[#FB7185]'
+                              ? 'text-[var(--mint-ink)]'
+                              : 'text-[var(--coral-ink)]'
                         }`}
                       >
-                        {sub.status !== 'graded' ? 'In Review' : sub.passed ? 'Passed' : 'Needs Review'}
+                        {sub.status !== 'graded' ? 'In review' : sub.passed ? 'Passed' : 'Below pass'}
                       </span>
                     </div>
                   </button>

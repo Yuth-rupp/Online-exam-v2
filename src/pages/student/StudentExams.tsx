@@ -12,7 +12,7 @@ import { useApp } from '../../context/AppContext';
 import { apiRequest } from '../../lib/api';
 import { formatDateTime } from '../../lib/utils';
 import { EmptyState, StatusText } from '../../components/StateCards';
-import { Badge, Button, Modal, Tabs } from '../../components/ui';
+import { Button, Modal, Tabs } from '../../components/ui';
 import type { Exam, ExamSession } from '../../types';
 
 export function StudentExams() {
@@ -31,7 +31,7 @@ export function StudentExams() {
 
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
   const [accessCode, setAccessCode] = useState('');
-  const [cameraActive, setCameraActive] = useState(true);
+  const [cameraConsent, setCameraConsent] = useState(false);
   const [fullscreenReady, setFullscreenReady] = useState(true);
   const [busy, setBusy] = useState(false);
   const [handshakeSession, setHandshakeSession] = useState<ExamSession | null>(null);
@@ -94,11 +94,21 @@ export function StudentExams() {
           body: JSON.stringify({
             examId: selectedExam.id,
             accessCode: accessCode.trim().toUpperCase(),
-            cameraActive,
+            // Never report camera active until getUserMedia actually succeeds inside the exam room
+            cameraActive: false,
+            cameraState: 'off',
           }),
         },
         token
       );
+      try {
+        window.sessionStorage.setItem(
+          `examshield_cam_consent_${res.session.id}`,
+          cameraConsent ? '1' : '0'
+        );
+      } catch {
+        // Ignore sessionStorage errors
+      }
       setHandshakeSession(res.session);
       setActiveSessionId(res.session.id);
       setActiveExamId(res.session.examId);
@@ -198,9 +208,11 @@ export function StudentExams() {
                       {course?.code || 'EXAM'} · {exam.durationMinutes} min
                     </span>
                     {exam.status === 'live' ? (
-                      <Badge variant="lime" dot>Live</Badge>
+                      <StatusText tone="emerald">Live</StatusText>
                     ) : (
-                      <StatusText tone={statusTone}>{exam.status.toUpperCase()}</StatusText>
+                      <StatusText tone={statusTone}>
+                        {exam.status === 'scheduled' ? 'Scheduled' : exam.status}
+                      </StatusText>
                     )}
                   </div>
                   <h2 className="text-base font-bold font-display text-[var(--ink)]">
@@ -275,16 +287,21 @@ export function StudentExams() {
           <form onSubmit={handleRegisterHandshake} className="space-y-4">
             <div className="space-y-2.5">
               <p className="text-xs font-semibold text-[var(--ink)]">Quick Pre-Check</p>
-              <label className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/50 cursor-pointer">
-                <span className="flex items-center gap-2.5 text-xs font-medium text-[var(--ink)]">
-                  <Camera className="w-4 h-4 text-[#10B981]" aria-hidden="true" />
-                  Webcam ready (check-in status only; no video uploaded)
+              <label className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/50 cursor-pointer">
+                <span className="flex items-start gap-2.5 text-xs font-medium text-[var(--ink)] leading-snug">
+                  <Camera className="w-4 h-4 text-[var(--brand)] shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Allow webcam snapshots during this exam
+                    <span className="block text-[11px] font-normal text-[var(--muted)] mt-0.5">
+                      Sends a small compressed snapshot every {data.policy.framePollIntervalSeconds || 15}s visible only to this exam&apos;s proctor. Up to 3 recent frames are kept for 10 minutes and deleted when the exam ends. No face or identity detection is run.
+                    </span>
+                  </span>
                 </span>
                 <input
                   type="checkbox"
-                  checked={cameraActive}
-                  onChange={(e) => setCameraActive(e.target.checked)}
-                  className="accent-[var(--brand)] w-4 h-4"
+                  checked={cameraConsent}
+                  onChange={(e) => setCameraConsent(e.target.checked)}
+                  className="accent-[var(--brand)] w-4 h-4 mt-0.5 shrink-0"
                 />
               </label>
               <label className="flex items-center justify-between p-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/50 cursor-pointer">

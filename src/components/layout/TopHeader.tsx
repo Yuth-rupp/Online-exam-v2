@@ -1,4 +1,4 @@
-import { Menu, Moon, Search, Sun, WifiOff } from 'lucide-react';
+import { Menu, Moon, Search, Sun, Wifi, WifiOff } from 'lucide-react';
 import type { ConnectionStatus, NotificationItem, SafeUser, UserPresence } from '../../types';
 import { Breadcrumbs } from '../ui';
 import { NotificationsDrawer } from './NotificationsDrawer';
@@ -53,35 +53,37 @@ export function TopHeader({
   onChangePassword,
   onLogout,
 }: TopHeaderProps) {
+  // Honest, unboxed connection readout (icon + word, no decorative pulse, reserves lime for primary actions)
   const connectionMeta = {
     live: {
       label: 'Live',
-      dot: 'bg-[#0F172A]',
-      className: 'bg-[#C8F560] text-[#0F172A]',
+      color: 'text-[var(--mint-ink)]',
+      Icon: Wifi,
     },
     reconnecting: {
       label: 'Reconnecting',
-      dot: 'bg-[#F59E0B]',
-      className: 'bg-[#F59E0B]/12 text-[#B45309] dark:text-[#FBBF24] border border-[#F59E0B]/25',
+      color: 'text-[var(--amber-ink)]',
+      Icon: Wifi,
     },
     offline: {
       label: 'Offline',
-      dot: 'bg-[#F43F5E]',
-      className: 'bg-[#F43F5E]/12 text-[#E11D48] dark:text-[#FB7185] border border-[#F43F5E]/25',
+      color: 'text-[var(--coral-ink)]',
+      Icon: WifiOff,
     },
   }[connectionStatus];
+  const ConnIcon = connectionMeta.Icon;
 
   return (
-    <header className="no-print sticky top-0 z-20 h-[60px] glass-surface border-b border-[var(--border)] px-4 lg:px-6 flex items-center justify-between gap-4">
-      {/* Left: Mobile Menu + Breadcrumb / Current Page Title */}
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="no-print sticky top-0 z-20 h-[60px] bg-[var(--surface)] border-b border-[var(--border)] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+      {/* Left: Mobile Menu + Breadcrumb / Page Title */}
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="lg:hidden w-9 h-9 flex items-center justify-center rounded-xl text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors shrink-0"
+          className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors shrink-0"
           aria-label="Open menu"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="w-5 h-5" aria-hidden="true" />
         </button>
 
         <div className="min-w-0">
@@ -94,38 +96,29 @@ export function TopHeader({
         </div>
       </div>
 
-      {/* Right: ⌘K Quick Search, Live Status Pill, Bell, Theme Toggle, Profile */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* Right: Quick Search, Unboxed Live Status, Notifications, Theme Toggle, Profile */}
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onOpenCommandPalette}
-          className="inline-flex items-center gap-2 px-3 h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/75 hover:bg-[var(--surface-2)] text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer transition-colors whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 min-w-[44px] min-h-[44px] sm:min-h-[38px] rounded-xl border border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] cursor-pointer transition-colors whitespace-nowrap"
           aria-label="Open quick search"
         >
-          <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span className="hidden md:inline">Quick search...</span>
-          <kbd className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)]">
+          <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" aria-hidden="true" />
+          <span className="hidden md:inline">Quick search</span>
+          <kbd className="hidden sm:inline font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)]">
             ⌘K
           </kbd>
         </button>
 
-        <div
+        <span
           role="status"
           aria-live="polite"
-          className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full text-[11px] font-bold whitespace-nowrap ${connectionMeta.className}`}
+          className={`hidden sm:inline-flex items-center gap-1.5 px-2 text-xs font-semibold whitespace-nowrap ${connectionMeta.color}`}
         >
-          {connectionStatus === 'offline' ? (
-            <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
-          ) : (
-            <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
-              {connectionStatus === 'live' && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0F172A] opacity-40" />
-              )}
-              <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${connectionMeta.dot}`} />
-            </span>
-          )}
+          <ConnIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>{connectionMeta.label}</span>
-        </div>
+        </span>
 
         <NotificationsDrawer
           open={notifOpen}
@@ -141,10 +134,10 @@ export function TopHeader({
         <button
           type="button"
           onClick={onToggleDarkMode}
-          className="w-9 h-9 flex items-center justify-center rounded-xl text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
+          className="min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
           aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
         >
-          {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          {darkMode ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
         </button>
 
         {user && (

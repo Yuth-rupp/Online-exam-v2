@@ -34,7 +34,7 @@ export function NotificationsDrawer({
       >
         <Bell className="w-4 h-4" />
         {unreadCount > 0 && (
-          <span className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F43F5E] text-white text-[9px] font-extrabold font-mono flex items-center justify-center tabular-nums border border-[var(--surface)]">
+          <span className="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[var(--coral)] text-[#17132B] text-[9px] font-extrabold font-mono flex items-center justify-center tabular-nums border border-[var(--surface)]">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -43,15 +43,15 @@ export function NotificationsDrawer({
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={onClose} />
-          <div className="absolute right-0 mt-2 w-80 sm:w-96 z-20 bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-[0_14px_36px_-10px_rgba(17,19,26,0.2)] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between">
+          <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] sm:w-96 z-20 bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between gap-2">
               <span className="text-xs font-bold font-display text-[var(--ink)]">
                 Notifications ({unreadCount} unread)
               </span>
               <button
                 type="button"
                 onClick={onMarkAllRead}
-                className="text-[11px] font-bold text-[var(--brand)] hover:underline cursor-pointer"
+                className="min-h-[44px] sm:min-h-[32px] px-2 -mr-2 text-[11px] font-bold text-[var(--brand)] hover:underline cursor-pointer"
               >
                 Mark all read
               </button>
@@ -67,17 +67,27 @@ export function NotificationsDrawer({
                       type="button"
                       key={n.id}
                       onClick={() => onMarkOneRead(n.id)}
-                      className={`w-full text-left px-4 py-3 hover:bg-[var(--surface-2)]/70 cursor-pointer transition-colors ${
+                      className={`w-full text-left px-4 py-3 min-h-[44px] hover:bg-[var(--surface-2)] cursor-pointer transition-colors ${
                         isUnread ? 'bg-[var(--brand-soft)]/50' : ''
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-bold text-[var(--ink)]">{n.title}</p>
-                        <span className="text-[10px] text-[var(--muted)] font-mono whitespace-nowrap tabular-nums">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            aria-hidden="true"
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isUnread
+                                ? 'bg-[var(--brand)]'
+                                : 'border border-[var(--border-strong)] bg-transparent'
+                            }`}
+                          />
+                          <p className="text-xs font-bold text-[var(--ink)] truncate">{n.title}</p>
+                        </div>
+                        <span className="text-[10px] text-[var(--muted)] font-mono whitespace-nowrap tabular-nums shrink-0">
                           {relativeTime(n.createdAt)}
                         </span>
                       </div>
-                      <p className="text-xs text-[var(--muted)] mt-0.5 leading-relaxed">{n.message}</p>
+                      <p className="text-xs text-[var(--muted)] mt-0.5 pl-4 leading-relaxed">{n.message}</p>
                     </button>
                   );
                 })

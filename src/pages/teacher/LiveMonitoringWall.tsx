@@ -18,6 +18,7 @@ import { formatCountdown, relativeTime } from '../../lib/utils';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { EmptyState, StatusText } from '../../components/StateCards';
 import { Avatar, Badge, Button, Modal, ProgressRing } from '../../components/ui';
+import { SessionSnapshotStrip } from '../../components/proctor/SessionSnapshotStrip';
 import type { ExamSession, FlagSeverity } from '../../types';
 
 type SessionFilter = 'all' | 'in_progress' | 'flagged' | 'waiting_handshake' | 'submitted' | 'offline';
@@ -75,27 +76,46 @@ export function LiveMonitoringWall() {
   const sessions = useMemo(() => {
     if (!data) return [];
     const q = (localQuery || globalSearch).trim().toLowerCase();
-    return data.sessions.filter((s) => {
-      if (filter === 'in_progress' && s.status !== 'in_progress') return false;
-      if (filter === 'flagged' && s.status !== 'flagged') return false;
-      if (filter === 'waiting_handshake' && s.status !== 'waiting_handshake') return false;
-      if (filter === 'submitted' && s.status !== 'submitted' && s.status !== 'force_ended') return false;
-      if (filter === 'offline') {
-        const presence =
-          presenceMap[s.studentId]?.status ||
-          (s.status === 'in_progress' || s.status === 'flagged' ? 'in_exam' : 'disconnected');
-        if (presence !== 'disconnected') return false;
-      }
-      if (!q) return true;
-      const student = data.users.find((u) => u.id === s.studentId);
-      const exam = data.exams.find((e) => e.id === s.examId);
-      return (
-        student?.fullName.toLowerCase().includes(q) ||
-        student?.institutionalId.toLowerCase().includes(q) ||
-        s.handshakeKey.toLowerCase().includes(q) ||
-        exam?.title.toLowerCase().includes(q)
-      );
-    });
+    const statusPriority: Record<string, number> = {
+      flagged: 0,
+      waiting_handshake: 1,
+      in_progress: 2,
+      submitted: 3,
+      force_ended: 4,
+    };
+    const riskOf = (s: ExamSession) =>
+      typeof s.riskScore === 'number' ? s.riskScore : Math.max(0, 100 - s.trustScore);
+
+    return data.sessions
+      .filter((s) => {
+        if (filter === 'in_progress' && s.status !== 'in_progress') return false;
+        if (filter === 'flagged' && s.status !== 'flagged') return false;
+        if (filter === 'waiting_handshake' && s.status !== 'waiting_handshake') return false;
+        if (filter === 'submitted' && s.status !== 'submitted' && s.status !== 'force_ended') return false;
+        if (filter === 'offline') {
+          const presence =
+            presenceMap[s.studentId]?.status ||
+            (s.status === 'in_progress' || s.status === 'flagged' ? 'in_exam' : 'disconnected');
+          if (presence !== 'disconnected') return false;
+        }
+        if (!q) return true;
+        const student = data.users.find((u) => u.id === s.studentId);
+        const exam = data.exams.find((e) => e.id === s.examId);
+        return (
+          student?.fullName.toLowerCase().includes(q) ||
+          student?.institutionalId.toLowerCase().includes(q) ||
+          s.handshakeKey.toLowerCase().includes(q) ||
+          exam?.title.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const riskDiff = riskOf(b) - riskOf(a);
+        const pa = statusPriority[a.status] ?? 5;
+        const pb = statusPriority[b.status] ?? 5;
+        if (pa !== pb) return pa - pb;
+        if (riskDiff !== 0) return riskDiff;
+        return b.flags.length - a.flags.length;
+      });
   }, [data, filter, localQuery, globalSearch, presenceMap]);
 
   const liveFeed = useMemo(() => {
@@ -234,8 +254,8 @@ export function LiveMonitoringWall() {
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--ink)]">
               Live Monitoring Wall
             </h1>
-            <p className="text-sm text-[var(--muted)] mt-1">
-              Approve entry handshakes, monitor progress and risk scores, and step in immediately if needed.
+              <p className="text-sm text-[var(--muted)] mt-1">
+              Sorted by risk and waiting requests so urgent rooms stay at the top.
             </p>
           </div>
         </div>
@@ -250,9 +270,9 @@ export function LiveMonitoringWall() {
                   key={opt.id}
                   type="button"
                   onClick={() => setFilter(opt.id)}
-                  className={`h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[44px] sm:min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[var(--brand)] text-white dark:text-[#0B0D14]'
+                      ? 'bg-[var(--brand)] text-white'
                       : 'bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
@@ -341,11 +361,11 @@ export function LiveMonitoringWall() {
                       Handshake
                     </Badge>
                   ) : session.status === 'in_progress' ? (
-                    <Badge variant="lime" dot>
-                      In Progress
+                    <Badge variant="emerald">
+                      In progress
                     </Badge>
                   ) : (
-                    <Badge variant="emerald" icon={<CheckCircle2 className="w-3 h-3" aria-hidden="true" />}>
+                    <Badge variant="slate" icon={<CheckCircle2 className="w-3 h-3" aria-hidden="true" />}>
                       {session.status.replace('_', ' ')}
                     </Badge>
                   );
@@ -354,8 +374,8 @@ export function LiveMonitoringWall() {
                 return (
                   <article
                     key={session.id}
-                    className={`bento-card p-5 flex flex-col justify-between gap-4 transition-all ${
-                      session.status === 'flagged' ? 'border-[#F43F5E]/50' : ''
+                    className={`bento-card p-5 flex flex-col justify-between gap-4 transition-colors ${
+                      session.status === 'flagged' ? 'border-[var(--coral-border)]' : ''
                     }`}
                   >
                     <div className="space-y-4">
@@ -400,6 +420,14 @@ export function LiveMonitoringWall() {
                         </p>
                       </div>
 
+                      {canAct && (
+                        <SessionSnapshotStrip
+                          session={session}
+                          studentName={student?.fullName || 'Student'}
+                          token={token || ''}
+                        />
+                      )}
+
                       {/* Progress + Risk Ring */}
                       <div className="flex items-center justify-between gap-4">
                         <div className="flex-1 space-y-2">
@@ -429,10 +457,10 @@ export function LiveMonitoringWall() {
 
                       {/* Latest Flags */}
                       {session.flags.length > 0 && (
-                        <div className="space-y-1.5 p-3 rounded-xl border border-[#F43F5E]/25 bg-[#F43F5E]/5">
-                          <p className="text-[11px] font-semibold text-[#BE123C] dark:text-[#FB7185] flex items-center gap-1">
+                        <div className="space-y-1.5 p-3 rounded-xl border border-[var(--coral-border)] bg-[var(--coral-soft)]">
+                          <p className="text-[11px] font-semibold text-[var(--coral-ink)] flex items-center gap-1">
                             <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                            Integrity Events ({session.flags.length})
+                            Integrity events ({session.flags.length})
                           </p>
                           <div className="max-h-24 overflow-y-auto space-y-1 pr-1">
                             {session.flags.slice(0, 3).map((flag) => (
@@ -495,8 +523,8 @@ export function LiveMonitoringWall() {
           <div className="p-4 border-b border-[var(--border)] bg-[var(--surface)] space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-bold text-[var(--ink)] flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#F43F5E]" aria-hidden="true" />
-                Live Event Feed
+                <Activity className="w-4 h-4 text-[var(--coral-ink)]" aria-hidden="true" />
+                Live event feed
               </h2>
               <span className="text-[11px] font-mono text-[var(--muted)] tabular-nums">{liveFeed.length} events</span>
             </div>
@@ -506,9 +534,9 @@ export function LiveMonitoringWall() {
                   key={sev}
                   type="button"
                   onClick={() => setEventSeverity(sev)}
-                  className={`px-2.5 h-8 rounded-lg text-[11px] font-semibold uppercase cursor-pointer transition-colors ${
+                  className={`px-2.5 min-h-[36px] sm:min-h-[30px] rounded-lg text-[11px] font-semibold capitalize cursor-pointer transition-colors ${
                     eventSeverity === sev
-                      ? 'bg-[var(--brand)] text-white dark:text-[#0B0D14]'
+                      ? 'bg-[var(--brand)] text-white'
                       : 'bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >

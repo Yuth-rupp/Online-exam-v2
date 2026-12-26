@@ -11,7 +11,12 @@ import { ExamHeaderTimer, type SaveStatus } from '../../components/exam/ExamHead
 import { QuestionCanvas } from '../../components/exam/QuestionCanvas';
 import { QuestionNavigator } from '../../components/exam/QuestionNavigator';
 import { IntegrityMonitorBar } from '../../components/exam/IntegrityMonitorBar';
-import type { ExamSession, Submission } from '../../types';
+import {
+  CAMERA_STATE_META,
+  useWebcamProctor,
+  WebcamProctorPanel,
+} from '../../components/exam/WebcamProctorPanel';
+import type { CameraState, ExamSession, Submission } from '../../types';
 
 interface PendingSave {
   revision: number;
@@ -120,6 +125,7 @@ export function LiveExamRoom() {
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; caption?: string } | null>(null);
   const [lastWarning, setLastWarning] = useState<string | null>(null);
+  const [lastSnapshotAt, setLastSnapshotAt] = useState<string | null>(null);
 
   const hydratedSessionRef = useRef<string | null>(null);
   const draftRevisionRef = useRef<number>(0);
@@ -127,6 +133,7 @@ export function LiveExamRoom() {
   const pendingSaveRef = useRef<PendingSave | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const timeLeftRef = useRef<number>(2700);
+  const cameraStateRef = useRef<CameraState>('off');
   timeLeftRef.current = timeLeft;
 
   const isActive = Boolean(
@@ -366,19 +373,65 @@ export function LiveExamRoom() {
     return () => window.clearInterval(id);
   }, [isActive, computeAuthoritativeRemaining, expiredNotice, handleExpiredError]);
 
+  const handleSnapshotUpload = useCallback(
+    async (payload: { cameraState: CameraState; imageDataUrl?: string }) => {
+      if (!isActive || !session) return;
+      try {
+        const res = await apiRequest<{ lastSnapshotAt?: string | null }>(
+          `/api/sessions/${session.id}/snapshot`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              cameraState: payload.cameraState,
+              ...(payload.imageDataUrl ? { imageDataUrl: payload.imageDataUrl } : {}),
+            }),
+          },
+          token
+        );
+        if (res.lastSnapshotAt) {
+          setLastSnapshotAt(res.lastSnapshotAt);
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 410) {
+          void handleExpiredError(err.message);
+        }
+      }
+    },
+    [isActive, session, token, handleExpiredError]
+  );
+
+  const initialCameraConsent = useMemo(() => {
+    if (!session) return false;
+    try {
+      return window.sessionStorage.getItem(`examshield_cam_consent_${session.id}`) === '1';
+    } catch {
+      return false;
+    }
+  }, [session]);
+
+  const pollIntervalSeconds = data?.policy.framePollIntervalSeconds || 15;
+
+  const webcam = useWebcamProctor({
+    active: isActive && !expiredNotice,
+    intervalSeconds: pollIntervalSeconds,
+    initialConsent: initialCameraConsent,
+    onSnapshot: handleSnapshotUpload,
+  });
+  cameraStateRef.current = webcam.cameraState;
+
   useEffect(() => {
     if (!isActive || !session) return;
     const intervalMs = (data?.policy.framePollIntervalSeconds || 15) * 1000;
     const id = window.setInterval(() => {
+      const currentCamState = cameraStateRef.current;
       void apiRequest(
         `/api/sessions/${session.id}/heartbeat`,
         {
           method: 'POST',
           body: JSON.stringify({
-            cameraActive: session.cameraActive,
-            frameLabel: session.cameraActive
-              ? 'Browser heartbeat active (camera toggled on)'
-              : 'Browser heartbeat active (no camera)',
+            cameraActive: currentCamState === 'on',
+            cameraState: currentCamState,
+            frameLabel: CAMERA_STATE_META[currentCamState].label,
             timeRemainingSeconds: timeLeftRef.current,
           }),
         },
@@ -604,6 +657,11 @@ export function LiveExamRoom() {
         currentIndex={currentIndex}
         onNavigate={handleNavigate}
       />
+      <WebcamProctorPanel
+        controller={webcam}
+        intervalSeconds={pollIntervalSeconds}
+        lastUploadedAt={lastSnapshotAt}
+      />
       <IntegrityMonitorBar flagCount={session.flags.length} />
     </>
   );
@@ -632,7 +690,7 @@ export function LiveExamRoom() {
       {expiredNotice && (
         <div
           role="alert"
-          className="bg-[#F43F5E]/12 border-b border-[#F43F5E]/30 px-6 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-[#BE123C] dark:text-[#FB7185]"
+          className="bg-[var(--coral-soft)] border-b border-[var(--coral-border)] px-6 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-[var(--coral-ink)]"
         >
           <span>{expiredNotice}</span>
           <button
@@ -648,16 +706,16 @@ export function LiveExamRoom() {
       {lastWarning && (
         <div
           role="alert"
-          className="bg-[#F59E0B]/12 border-b border-[#F59E0B]/30 px-6 py-2.5 flex items-center justify-between gap-3"
+          className="bg-[var(--amber-soft)] border-b border-[var(--amber-border)] px-6 py-2.5 flex items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#B45309] dark:text-[#FBBF24]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--amber-ink)]">
             <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Proctor Note: {lastWarning}</span>
+            <span>Proctor note: {lastWarning}</span>
           </div>
           <button
             type="button"
             onClick={() => setLastWarning(null)}
-            className="text-xs font-bold underline text-[#B45309] dark:text-[#FBBF24] cursor-pointer"
+            className="text-xs font-bold underline text-[var(--amber-ink)] cursor-pointer"
           >
             Acknowledge
           </button>
@@ -694,6 +752,16 @@ export function LiveExamRoom() {
         )}
       </div>
 
+      {/* Keep a visible self-preview in Focus Mode so the webcam is never silently active */}
+      {focusMode && isActive && !expiredNotice && (
+        <WebcamProctorPanel
+          controller={webcam}
+          intervalSeconds={pollIntervalSeconds}
+          lastUploadedAt={lastSnapshotAt}
+          compact
+        />
+      )}
+
       {/* Slide-over Question Navigator drawer (mobile + Focus Mode quick drawer) */}
       {mobileNavOpen && (
         <div
@@ -703,7 +771,7 @@ export function LiveExamRoom() {
           aria-label="Question navigator drawer"
         >
           <div
-            className="flex-1 bg-[#0B0D14]/60 backdrop-blur-[2px]"
+            className="flex-1 bg-[#100D1F]/70"
             onClick={() => setMobileNavOpen(false)}
           />
           <div className="w-80 max-w-[85vw] h-full bg-[var(--surface)] border-l border-[var(--border)] p-5 space-y-5 overflow-y-auto pb-safe">
@@ -713,7 +781,7 @@ export function LiveExamRoom() {
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
                 aria-label="Close navigator"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-[var(--muted)] hover:bg-[var(--surface-2)] cursor-pointer"
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--muted)] hover:bg-[var(--surface-2)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -733,14 +801,14 @@ export function LiveExamRoom() {
         onConfirm={() => void handleSubmit()}
         content={
           <div className="grid grid-cols-3 gap-2.5 text-center">
-            <div className="p-3 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25">
-              <p className="text-xl font-extrabold font-mono tabular-nums text-[#047857] dark:text-[#34D399]">
+            <div className="p-3 rounded-xl bg-[var(--mint-soft)] border border-[var(--mint-border)]">
+              <p className="text-xl font-extrabold font-mono tabular-nums text-[var(--mint-ink)]">
                 {answeredCount}
               </p>
               <p className="text-[11px] font-medium text-[var(--muted)] mt-0.5">Answered</p>
             </div>
-            <div className="p-3 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/25">
-              <p className="text-xl font-extrabold font-mono tabular-nums text-[#B45309] dark:text-[#FBBF24]">
+            <div className="p-3 rounded-xl bg-[var(--amber-soft)] border border-[var(--amber-border)]">
+              <p className="text-xl font-extrabold font-mono tabular-nums text-[var(--amber-ink)]">
                 {flaggedCount}
               </p>
               <p className="text-[11px] font-medium text-[var(--muted)] mt-0.5">Flagged</p>

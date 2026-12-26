@@ -109,7 +109,7 @@ export function AuthModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0D14]/70 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#100D1F]/72 p-4"
       onClick={() => {
         if (!user?.mustChangePassword) closeAuthModal();
       }}
@@ -119,19 +119,19 @@ export function AuthModal() {
         aria-modal="true"
         aria-label="Account Access"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-[var(--elevated-shadow)] overflow-hidden max-h-[92vh] flex flex-col"
+        className="w-full max-w-md bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl overflow-hidden max-h-[92vh] flex flex-col"
       >
-        <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[var(--brand)] text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-full bg-[var(--brand)] text-white flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-bold font-display text-[var(--ink)] truncate">
-                {tab === 'password' ? 'Update Password' : tab === 'reset' ? 'Account Recovery' : 'Account Access'}
+                {tab === 'password' ? 'Update password' : tab === 'reset' ? 'Account recovery' : 'Sign in'}
               </h2>
               <p className="text-xs text-[var(--muted)] truncate">
-                {tab === 'password' ? 'Keep your workspace credentials secure' : 'Sign in or switch accounts'}
+                {tab === 'password' ? 'Choose a new password for your account' : 'Access your courses and exams'}
               </p>
             </div>
           </div>
@@ -139,7 +139,7 @@ export function AuthModal() {
             <button
               type="button"
               onClick={closeAuthModal}
-              className="w-9 h-9 flex items-center justify-center rounded-xl text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-xl text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface)] cursor-pointer transition-colors"
               aria-label="Close modal"
             >
               <X className="w-4 h-4" />
@@ -155,8 +155,8 @@ export function AuthModal() {
                 role="tab"
                 aria-selected={tab === 'login'}
                 onClick={() => switchTab('login')}
-                className={`py-2 min-h-[36px] rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  tab === 'login' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                className={`py-2 min-h-[44px] sm:min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  tab === 'login' ? 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--border-strong)]' : 'text-[var(--muted)] hover:text-[var(--ink)] border border-transparent'
                 }`}
               >
                 Sign In
@@ -167,8 +167,8 @@ export function AuthModal() {
                 aria-selected={tab === 'register'}
                 disabled={!publicRegistrationEnabled}
                 onClick={() => switchTab('register')}
-                className={`py-2 min-h-[36px] rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-45 ${
-                  tab === 'register' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                className={`py-2 min-h-[44px] sm:min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                  tab === 'register' ? 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--border-strong)]' : 'text-[var(--muted)] hover:text-[var(--ink)] border border-transparent'
                 }`}
               >
                 Create Account
@@ -177,7 +177,7 @@ export function AuthModal() {
           )}
 
           {error && (
-            <div role="alert" className="p-3 rounded-xl border border-[#F43F5E]/30 bg-[#F43F5E]/10 text-[#E11D48] dark:text-[#FB7185] text-xs font-medium">
+            <div role="alert" className="p-3 rounded-xl border border-[var(--coral-border)] bg-[var(--coral-soft)] text-[var(--coral-ink)] text-xs font-medium">
               {error}
             </div>
           )}
@@ -246,7 +246,7 @@ export function AuthModal() {
           {tab === 'password' && (
             <form onSubmit={handlePasswordChange} className="space-y-4">
               {user?.mustChangePassword && (
-                <div className="p-3 rounded-xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 text-xs text-[#B45309] dark:text-[#FBBF24] font-medium">
+                <div className="p-3 rounded-xl border border-[var(--amber-border)] bg-[var(--amber-soft)] text-xs text-[var(--amber-ink)] font-medium">
                   Please set a personal password before continuing.
                 </div>
               )}

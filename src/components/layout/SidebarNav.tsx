@@ -25,13 +25,6 @@ interface SidebarNavProps {
   presence?: UserPresence;
 }
 
-const ROLE_CHIP_STYLE: Record<string, string> = {
-  student: 'bg-[#0EA5E9]/12 text-[#0284C7] dark:text-[#38BDF8]',
-  teacher: 'bg-[#10B981]/12 text-[#059669] dark:text-[#34D399]',
-  admin: 'bg-[#F59E0B]/12 text-[#B45309] dark:text-[#FBBF24]',
-  super_admin: 'bg-[var(--brand-soft)] text-[var(--brand)]',
-};
-
 export function SidebarNav({
   platformName,
   user,
@@ -45,25 +38,36 @@ export function SidebarNav({
   const avatarSrc = resolveAvatar(user);
   const settingsPageId = user ? SETTINGS_PAGE_BY_ROLE[user.role] : null;
   const onSettings = settingsPageId === activePage;
-  const roleChip = user ? ROLE_CHIP_STYLE[user.role] || 'bg-[var(--surface-2)] text-[var(--muted)]' : '';
+
+  // Lime highlight is reserved strictly for the single highest-priority badge item
+  let highestBadgeItemId: string | null = null;
+  let highestBadgeCount = 0;
+  for (const group of groupedNav) {
+    for (const item of group.items) {
+      if (item.badge && item.badge > highestBadgeCount) {
+        highestBadgeCount = item.badge;
+        highestBadgeItemId = item.id;
+      }
+    }
+  }
 
   return (
     <div className="flex flex-col h-full bg-[var(--surface)] border-r border-[var(--border)]">
-      {/* Brand Lockup */}
+      {/* Brand Lockup — clean wordmark with plain role subtitle (zero pill clutter) */}
       <div className="h-[60px] px-4 flex items-center justify-between border-b border-[var(--border)] shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[var(--brand)] text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-8 h-8 rounded-full bg-[var(--brand)] text-white dark:text-[#100D1F] flex items-center justify-center shrink-0">
             <ShieldCheck className="w-4 h-4" aria-hidden="true" />
           </div>
           {!collapsed && (
             <div className="min-w-0">
-              <p className="text-[14px] font-bold font-display text-[var(--ink)] truncate leading-tight">
+              <p className="text-[14px] font-extrabold font-display text-[var(--ink)] truncate leading-tight">
                 {platformName}
               </p>
               {user && (
-                <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold leading-none ${roleChip}`}>
+                <p className="text-[11px] font-medium text-[var(--muted)] truncate leading-tight">
                   {roleLabel(user.role)}
-                </span>
+                </p>
               )}
             </div>
           )}
@@ -71,25 +75,26 @@ export function SidebarNav({
         <button
           type="button"
           onClick={onToggleCollapse}
-          className="hidden lg:flex p-1.5 w-7 h-7 items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
+          className="hidden lg:flex w-8 h-8 items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] cursor-pointer transition-colors"
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
       </div>
 
-      {/* Navigation Groups */}
+      {/* Navigation Groups — flat rows with signature exam-bubble indicator (never color alone) */}
       <nav className="flex-1 p-3 space-y-5 overflow-y-auto" aria-label="Primary navigation">
         {groupedNav.map((group) => (
           <div key={group.section} className="space-y-1">
             {!collapsed && (
-              <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]/85">
+              <p className="px-3 pb-1 text-[11px] font-semibold text-[var(--muted)]">
                 {group.section}
               </p>
             )}
             {group.items.map((item) => {
               const Icon = item.icon;
               const active = activePage === item.id;
+              const isPrimaryBadge = Boolean(item.badge && item.id === highestBadgeItemId);
               return (
                 <button
                   key={item.id}
@@ -97,18 +102,19 @@ export function SidebarNav({
                   aria-current={active ? 'page' : undefined}
                   onClick={() => onNavigate(item.id)}
                   title={collapsed ? item.label : undefined}
-                  className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[40px] rounded-xl text-[13px] font-medium transition-all duration-150 cursor-pointer press-lift ${
+                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[44px] sm:min-h-[40px] rounded-xl text-[13px] transition-colors duration-150 cursor-pointer press-lift ${
                     active
-                      ? 'bg-[var(--brand-soft)] text-[var(--brand)] font-semibold ring-1 ring-[var(--brand-border)]'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)]'
-                  }`}
+                      ? 'bg-[var(--brand-soft)] text-[var(--ink)] font-bold border border-[var(--brand-border)]'
+                      : 'text-[var(--muted)] font-medium border border-transparent hover:bg-[var(--surface-2)] hover:text-[var(--ink)]'
+                  } ${collapsed ? 'justify-center px-0' : ''}`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                      aria-hidden="true"
+                      className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                         active
-                          ? 'bg-[var(--brand)] text-white'
-                          : 'bg-[var(--surface-2)]/70 text-[var(--muted)]'
+                          ? 'bg-[var(--brand)] border-[var(--brand)] text-white dark:text-[#100D1F]'
+                          : 'bg-transparent border-[var(--border-strong)] text-current'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -116,7 +122,13 @@ export function SidebarNav({
                     {!collapsed && <span className="truncate">{item.label}</span>}
                   </span>
                   {!collapsed && item.badge ? (
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#C8F560] text-[#0F172A] text-[10px] font-mono tabular-nums font-bold">
+                    <span
+                      className={`min-w-[22px] h-5 px-1.5 rounded-full text-[11px] font-mono tabular-nums font-bold inline-flex items-center justify-center ${
+                        isPrimaryBadge
+                          ? 'bg-[#C8F560] text-[#17132B] border border-[#17132B]/20'
+                          : 'bg-[var(--surface-2)] text-[var(--ink)] border border-[var(--border)]'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   ) : null}
@@ -127,16 +139,16 @@ export function SidebarNav({
         ))}
       </nav>
 
-      {/* Pinned User Profile Card */}
+      {/* Pinned User Profile Footer */}
       {user && (
         <div className="p-3 border-t border-[var(--border)] shrink-0">
           <button
             type="button"
             onClick={() => settingsPageId && onNavigate(settingsPageId)}
             title={collapsed ? `${user.fullName} — Account Settings` : 'Open Account Settings'}
-            className={`w-full flex items-center gap-2.5 p-2 rounded-xl border transition-all duration-150 cursor-pointer text-left ${
+            className={`w-full flex items-center gap-2.5 p-2 min-h-[44px] rounded-xl border transition-colors duration-150 cursor-pointer text-left ${
               onSettings
-                ? 'border-[var(--brand-border)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                ? 'border-[var(--brand-border)] bg-[var(--brand-soft)] text-[var(--ink)]'
                 : 'border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-2)] text-[var(--ink)]'
             } ${collapsed ? 'justify-center' : ''}`}
           >
@@ -149,7 +161,7 @@ export function SidebarNav({
                     {user.institutionalId}
                   </p>
                 </div>
-                <Settings className="w-3.5 h-3.5 text-[var(--muted)] shrink-0" aria-hidden="true" />
+                <Settings className="w-4 h-4 text-[var(--muted)] shrink-0" aria-hidden="true" />
               </>
             )}
           </button>

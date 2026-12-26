@@ -1,4 +1,5 @@
 import { getState, newId, saveSessionWithFlags, saveSubmissionAtomic } from '../store.ts';
+import { clearSessionSnapshots } from './proctorSnapshots.ts';
 import type { ExamSession, FlagSeverity, IntegrityFlag, Submission } from '../types.ts';
 
 /** Small grace period after deadline for in-flight network saves (15 seconds). */
@@ -176,6 +177,9 @@ export function finalizeSubmissionFromSession(
     throw err;
   }
   state.submissions.unshift(submission);
+  if (sessionId) {
+    clearSessionSnapshots(sessionId);
+  }
   return submission;
 }
 

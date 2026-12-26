@@ -41,7 +41,7 @@ export function UserProfileMenu({
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={onClose} />
-          <div className="absolute right-0 mt-2 w-60 z-20 bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-[0_14px_36px_-10px_rgba(17,19,26,0.2)] p-2 text-xs">
+          <div className="absolute right-0 mt-2 w-60 z-20 bg-[var(--surface)] border border-[var(--border-strong)] rounded-2xl p-2 text-xs">
             <div className="px-3 py-2.5 border-b border-[var(--border)] mb-1">
               <p className="font-bold font-display text-[var(--ink)] truncate">{user.fullName}</p>
               <p className="font-mono text-[11px] text-[var(--muted)] tabular-nums">{user.institutionalId}</p>
@@ -74,7 +74,7 @@ export function UserProfileMenu({
                 onClose();
                 onLogout();
               }}
-              className="w-full text-left px-3 py-2.5 min-h-[44px] sm:min-h-[40px] rounded-xl hover:bg-[#F43F5E]/10 text-[#BE123C] dark:text-[#FB7185] flex items-center gap-2.5 font-semibold cursor-pointer transition-colors"
+              className="w-full text-left px-3 py-2.5 min-h-[44px] sm:min-h-[40px] rounded-xl hover:bg-[var(--coral-soft)] text-[var(--coral-ink)] flex items-center gap-2.5 font-semibold cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               Sign Out

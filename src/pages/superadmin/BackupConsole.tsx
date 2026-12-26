@@ -171,13 +171,13 @@ export function BackupConsole() {
       </form>
 
       {jobProgress && (
-        <div className="bento-card border-[var(--brand)]/35 ambient-glow p-5 space-y-2.5">
+        <div className="bento-card border-[var(--brand)] p-5 space-y-2.5">
           <div className="flex items-center justify-between text-xs gap-2">
             <div className="flex items-center gap-2">
-              <Badge variant="lime" dot>
+              <Badge variant="lime">
                 {jobProgress.type}
               </Badge>
-              <span className="font-bold text-[var(--ink)] uppercase">
+              <span className="font-bold text-[var(--ink)] capitalize">
                 {jobProgress.stage}
               </span>
             </div>
@@ -205,9 +205,9 @@ export function BackupConsole() {
         <div className="soft-card overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-[var(--border)] bg-[var(--surface-2)]/60 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider">
+              <tr className="border-b border-[var(--border)] bg-[var(--surface-2)] text-[11px] font-semibold text-[var(--muted)]">
                 <th className="py-3 px-4">Snapshot</th>
-                <th className="py-3 px-4">SHA-256 Checksum</th>
+                <th className="py-3 px-4">SHA-256 checksum</th>
                 <th className="py-3 px-4">Size</th>
                 <th className="py-3 px-4">Created</th>
                 <th className="py-3 px-4">Status</th>
@@ -216,7 +216,7 @@ export function BackupConsole() {
             </thead>
             <tbody className="divide-y divide-[var(--border)] text-xs">
               {data.backups.map((b) => (
-                <tr key={b.id} className="h-[52px] hover:bg-[var(--surface-2)]/45 transition-colors">
+                <tr key={b.id} className="h-[54px] hover:bg-[var(--surface-2)]/60 transition-colors">
                   <td className="py-3 px-4">
                     <p className="font-semibold text-[var(--ink)]">{b.label}</p>
                     <p className="text-[11px] text-[var(--muted)] tabular-nums">
@@ -232,7 +232,7 @@ export function BackupConsole() {
                   </td>
                   <td className="py-3 px-4">
                     <StatusText tone={b.status === 'completed' ? 'emerald' : b.status === 'orphaned' ? 'amber' : 'rose'}>
-                      {b.status.toUpperCase()}
+                      {b.status === 'completed' ? 'Completed' : b.status === 'orphaned' ? 'Orphaned' : b.status}
                     </StatusText>
                   </td>
                   <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
@@ -241,7 +241,7 @@ export function BackupConsole() {
                         type="button"
                         disabled={downloadingId === b.id}
                         onClick={() => void handleDownloadSnapshot(b)}
-                        className="inline-flex items-center gap-1 text-[#047857] dark:text-[#34D399] font-semibold hover:underline cursor-pointer disabled:opacity-60"
+                        className="inline-flex items-center gap-1 text-[var(--mint-ink)] font-semibold hover:underline cursor-pointer disabled:opacity-60"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
                         {downloadingId === b.id ? 'Downloading...' : 'Download'}
@@ -265,7 +265,7 @@ export function BackupConsole() {
                       disabled={isDemoAccount}
                       title={isDemoAccount ? DEMO_DELETE_TOOLTIP : 'Delete backup snapshot'}
                       onClick={() => setDeleteTarget(b)}
-                      className="inline-flex items-center gap-1 text-[#E11D48] dark:text-[#FB7185] hover:underline font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
+                      className="inline-flex items-center gap-1 text-[var(--coral-ink)] hover:underline font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       Delete

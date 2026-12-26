@@ -8,13 +8,19 @@ import { StatusText } from '../../components/StateCards';
 import { Button, Modal, Tabs } from '../../components/ui';
 import type { SafeUser } from '../../types';
 
+const PAGE_SIZE = 10;
+
 export function AdminUsers() {
   const { data, user, token, globalSearch, pushToast, refreshState } = useApp();
   const [roleFilter, setRoleFilter] = useState<'all' | 'student' | 'teacher' | 'admin'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [deptFilter, setDeptFilter] = useState('all');
   const [localSearch, setLocalSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [deptOpen, setDeptOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SafeUser | null>(null);
+  const [suspendTarget, setSuspendTarget] = useState<SafeUser | null>(null);
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -32,6 +38,8 @@ export function AdminUsers() {
     const q = (localSearch || globalSearch).trim().toLowerCase();
     return data.users.filter((u) => {
       if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (statusFilter !== 'all' && u.status !== statusFilter) return false;
+      if (deptFilter !== 'all' && (u.departmentId || 'none') !== deptFilter) return false;
       if (!q) return true;
       return (
         u.fullName.toLowerCase().includes(q) ||
@@ -39,7 +47,14 @@ export function AdminUsers() {
         u.institutionalId.toLowerCase().includes(q)
       );
     });
-  }, [data, roleFilter, localSearch, globalSearch]);
+  }, [data, roleFilter, statusFilter, deptFilter, localSearch, globalSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(users.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedUsers = useMemo(
+    () => users.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [users, safePage]
+  );
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,7 +110,9 @@ export function AdminUsers() {
     }
   };
 
-  const handleToggleSuspend = async (u: SafeUser) => {
+  const handleConfirmToggleSuspend = async () => {
+    if (!suspendTarget) return;
+    const u = suspendTarget;
     const next = u.status === 'suspended' ? 'active' : 'suspended';
     try {
       await apiRequest(
@@ -106,11 +123,12 @@ export function AdminUsers() {
         },
         token
       );
+      setSuspendTarget(null);
       await refreshState();
-      pushToast({ title: 'Account Status Changed', message: `${u.fullName} is now ${next}.`, severity: 'info' });
+      pushToast({ title: 'Account updated', message: `${u.fullName} is now ${next}.`, severity: 'info' });
     } catch (err) {
       pushToast({
-        title: 'Update Failed',
+        title: 'Update failed',
         message: err instanceof Error ? err.message : 'Unable to change status.',
         severity: 'critical',
       });
@@ -183,128 +201,184 @@ export function AdminUsers() {
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="soft-card p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <Tabs
-          value={roleFilter}
-          onChange={(val) => setRoleFilter(val as 'all' | 'student' | 'teacher' | 'admin')}
-          items={[
-            { id: 'all', label: 'All' },
-            { id: 'student', label: 'Students' },
-            { id: 'teacher', label: 'Teachers' },
-            { id: 'admin', label: 'Admins' },
-          ]}
-        />
-        <div className="relative w-full sm:w-64">
+      <div className="soft-card p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs
+            value={roleFilter}
+            onChange={(val) => {
+              setRoleFilter(val as 'all' | 'student' | 'teacher' | 'admin');
+              setPage(1);
+            }}
+            items={[
+              { id: 'all', label: 'All' },
+              { id: 'student', label: 'Students' },
+              { id: 'teacher', label: 'Teachers' },
+              { id: 'admin', label: 'Admins' },
+            ]}
+          />
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as 'all' | 'active' | 'suspended');
+              setPage(1);
+            }}
+            className="field-input py-2 min-h-[44px] sm:min-h-[36px] text-xs w-auto"
+          >
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="suspended">Suspended</option>
+          </select>
+          <select
+            aria-label="Filter by department"
+            value={deptFilter}
+            onChange={(e) => {
+              setDeptFilter(e.target.value);
+              setPage(1);
+            }}
+            className="field-input py-2 min-h-[44px] sm:min-h-[36px] text-xs w-auto"
+          >
+            <option value="all">All departments</option>
+            <option value="none">Global / none</option>
+            {data.departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.code} — {d.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="relative w-full lg:w-64 shrink-0">
           <Search
             className="w-3.5 h-3.5 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
             value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
+            onChange={(e) => {
+              setLocalSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search name, email, or ID..."
             aria-label="Search users"
-            className="field-input pl-9 pr-3 py-2 text-xs"
+            className="field-input pl-9 pr-3 py-2 min-h-[44px] sm:min-h-[36px] text-xs"
           />
         </div>
       </div>
 
       {/* Users Table */}
-      <div className="soft-card overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-[var(--border)] bg-[var(--surface-2)]/60 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider">
-              <th className="py-3 px-4">User</th>
-              <th className="py-3 px-4">Institutional ID</th>
-              <th className="py-3 px-4">Role</th>
-              <th className="py-3 px-4">Department</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-right">Controls</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border)] text-xs">
-            {users.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="py-10 text-center text-[var(--muted)]">
-                  No users match your filter. Click &ldquo;Provision User&rdquo; to create an account.
-                </td>
+      <div className="soft-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[var(--border)] bg-[var(--surface-2)] text-[11px] font-semibold text-[var(--muted)]">
+                <th className="py-3 px-4">User</th>
+                <th className="py-3 px-4">Institutional ID</th>
+                <th className="py-3 px-4">Role</th>
+                <th className="py-3 px-4">Department</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Controls</th>
               </tr>
-            ) : (
-              users.map((u) => {
-                const dept = data.departments.find((d) => d.id === u.departmentId);
-                return (
-                  <tr
-                    key={u.id}
-                    className="h-[52px] hover:bg-[var(--surface-2)]/45 transition-colors"
-                  >
-                    <td className="py-3 px-4">
-                      <p className="font-semibold text-[var(--ink)]">{u.fullName}</p>
-                      <p className="text-[11px] text-[var(--muted)]">{u.email}</p>
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-[var(--ink)]">
-                      {u.institutionalId}
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                          u.role === 'super_admin'
-                            ? 'bg-[#F43F5E]/10 text-[#BE123C] dark:text-[#FB7185]'
-                            : u.role === 'admin'
-                              ? 'bg-[#F59E0B]/10 text-[#B45309] dark:text-[#FBBF24]'
-                              : u.role === 'teacher'
-                                ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
-                                : 'bg-[#0EA5E9]/10 text-[#0369A1] dark:text-[#38BDF8]'
-                        }`}
-                      >
+            </thead>
+            <tbody className="divide-y divide-[var(--border)] text-xs">
+              {pagedUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-[var(--muted)]">
+                    No users match your filters. Adjust search or click &ldquo;Provision User&rdquo;.
+                  </td>
+                </tr>
+              ) : (
+                pagedUsers.map((u) => {
+                  const dept = data.departments.find((d) => d.id === u.departmentId);
+                  return (
+                    <tr
+                      key={u.id}
+                      className="h-[54px] hover:bg-[var(--surface-2)]/60 transition-colors"
+                    >
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-[var(--ink)]">{u.fullName}</p>
+                        <p className="text-[11px] text-[var(--muted)]">{u.email}</p>
+                      </td>
+                      <td className="py-3 px-4 font-mono tabular-nums text-[var(--ink)]">
+                        {u.institutionalId}
+                      </td>
+                      <td className="py-3 px-4 text-[var(--ink)] font-medium">
                         {roleLabel(u.role)}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-[var(--muted)]">{dept?.code || 'Global'}</td>
-                    <td className="py-3 px-4">
-                      <StatusText
-                        tone={u.status === 'active' ? 'emerald' : u.status === 'suspended' ? 'rose' : 'amber'}
-                      >
-                        {u.status.toUpperCase()}
-                        {u.mustChangePassword ? ' · PWD RESET' : ''}
-                      </StatusText>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleForcePassword(u)}
-                        className="inline-flex items-center gap-1 text-[var(--brand)] font-semibold hover:underline cursor-pointer"
-                        title="Toggle force password change"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                        {u.mustChangePassword ? 'Clear Force' : 'Force Pwd'}
-                      </button>
-                      {u.role !== 'super_admin' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleSuspend(u)}
-                            className="text-[var(--muted)] hover:text-[var(--ink)] hover:underline font-medium cursor-pointer"
-                          >
-                            {u.status === 'suspended' ? 'Activate' : 'Suspend'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(u)}
-                            className="text-[#E11D48] dark:text-[#FB7185] hover:opacity-80 align-middle cursor-pointer"
-                            title="Delete user"
-                            aria-label={`Delete ${u.fullName}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5 inline" aria-hidden="true" />
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                      </td>
+                      <td className="py-3 px-4 text-[var(--muted)]">{dept?.code || 'Global'}</td>
+                      <td className="py-3 px-4">
+                        <StatusText
+                          tone={u.status === 'active' ? 'emerald' : u.status === 'suspended' ? 'rose' : 'amber'}
+                        >
+                          {u.status === 'active' ? 'Active' : u.status === 'suspended' ? 'Suspended' : u.status}
+                          {u.mustChangePassword ? ' · Reset required' : ''}
+                        </StatusText>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleForcePassword(u)}
+                          className="inline-flex items-center gap-1 text-[var(--brand)] font-semibold hover:underline cursor-pointer"
+                          title="Toggle force password change"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                          {u.mustChangePassword ? 'Clear force' : 'Force reset'}
+                        </button>
+                        {u.role !== 'super_admin' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setSuspendTarget(u)}
+                              className="text-[var(--muted)] hover:text-[var(--ink)] hover:underline font-medium cursor-pointer"
+                            >
+                              {u.status === 'suspended' ? 'Activate' : 'Suspend'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(u)}
+                              className="text-[var(--coral-ink)] hover:opacity-80 align-middle cursor-pointer"
+                              title="Delete user"
+                              aria-label={`Delete ${u.fullName}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline" aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Bar */}
+        <div className="px-4 py-3 border-t border-[var(--border)] bg-[var(--surface-2)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--muted)]">
+          <span className="font-mono tabular-nums">
+            Showing {users.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, users.length)} of {users.length}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </Button>
+            <span className="font-mono tabular-nums text-[var(--ink)] px-1">
+              {safePage} / {totalPages}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* Create User Modal */}
@@ -413,10 +487,24 @@ export function AdminUsers() {
       </Modal>
 
       <ConfirmModal
+        open={Boolean(suspendTarget)}
+        title={suspendTarget?.status === 'suspended' ? 'Reactivate user account?' : 'Suspend user account?'}
+        description={
+          suspendTarget?.status === 'suspended'
+            ? `Restore access for ${suspendTarget.fullName} (${suspendTarget.institutionalId})?`
+            : `Suspend ${suspendTarget?.fullName} (${suspendTarget?.institutionalId})? They will be blocked from signing in until reactivated.`
+        }
+        confirmLabel={suspendTarget?.status === 'suspended' ? 'Activate account' : 'Suspend account'}
+        danger={suspendTarget?.status !== 'suspended'}
+        onCancel={() => setSuspendTarget(null)}
+        onConfirm={() => void handleConfirmToggleSuspend()}
+      />
+
+      <ConfirmModal
         open={Boolean(deleteTarget)}
-        title="Delete User Account?"
+        title="Delete user account?"
         description={`Remove ${deleteTarget?.fullName} (${deleteTarget?.institutionalId}) permanently from the institution?`}
-        confirmLabel="Delete Account"
+        confirmLabel="Delete account"
         danger
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => void handleDeleteUser()}
@@ -424,3 +512,4 @@ export function AdminUsers() {
     </div>
   );
 }
+

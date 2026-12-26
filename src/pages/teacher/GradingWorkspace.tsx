@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Download, Sparkles, UserCheck } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, Clock, Download, UserCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { apiRequest } from '../../lib/api';
 import { resolveExamImage } from '../../lib/assets';
@@ -116,6 +116,15 @@ export function GradingWorkspace() {
     setRubricScores((prev) => ({
       ...prev,
       [qId]: (prev[qId] || []).map((c) => (c.criterionId === criterionId ? { ...c, score: safeScore } : c)),
+    }));
+  };
+
+  const handleJustificationChange = (qId: string, criterionId: string, nextNote: string) => {
+    setRubricScores((prev) => ({
+      ...prev,
+      [qId]: (prev[qId] || []).map((c) =>
+        c.criterionId === criterionId ? { ...c, justification: nextNote } : c
+      ),
     }));
   };
 
@@ -237,6 +246,33 @@ export function GradingWorkspace() {
     }
   };
 
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && activeSub && !saving) {
+        e.preventDefault();
+        void handleReleaseGrade();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (queue.length === 0) return;
+      const currentIdx = Math.max(
+        0,
+        queue.findIndex((s) => s.id === activeSub?.id)
+      );
+      if (e.key.toLowerCase() === 'j' && currentIdx < queue.length - 1) {
+        e.preventDefault();
+        selectSubmission(queue[currentIdx + 1]);
+      } else if (e.key.toLowerCase() === 'k' && currentIdx > 0) {
+        e.preventDefault();
+        selectSubmission(queue[currentIdx - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   if (!data) return null;
 
   const manualQuestions = activeSub
@@ -259,7 +295,7 @@ export function GradingWorkspace() {
             Grading Queue &amp; Rubric Workspace
           </h1>
           <p className="text-sm text-[var(--muted)] mt-1">
-            Review student responses, optionally generate AI draft suggestions, and finalize official faculty scores.
+            Use <kbd className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border)]">J</kbd> / <kbd className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border)]">K</kbd> to step through the queue and <kbd className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border)]">⌘/Ctrl+Enter</kbd> to release a grade.
           </p>
         </div>
 
@@ -302,10 +338,10 @@ export function GradingWorkspace() {
                   key={sub.id}
                   type="button"
                   onClick={() => selectSubmission(sub)}
-                  className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                  className={`w-full text-left p-4 rounded-2xl border transition-colors cursor-pointer ${
                     active
-                      ? 'border-[var(--brand)] bg-[var(--brand-soft)] shadow-[0_0_0_1px_var(--brand)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--brand)]/40'
+                      ? 'border-[var(--brand)] bg-[var(--brand-soft)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -339,8 +375,8 @@ export function GradingWorkspace() {
             />
           ) : (
             <div className="soft-card overflow-hidden">
-              {/* Sticky Grading Summary Bar */}
-              <div className="sticky top-[60px] z-10 px-5 sm:px-6 py-4 glass-surface border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {/* Sticky Flat Grading Summary Bar */}
+              <div className="sticky top-[60px] z-10 px-5 sm:px-6 py-4 bg-[var(--surface)] border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-lg font-bold text-[var(--ink)] truncate">
@@ -406,8 +442,8 @@ export function GradingWorkspace() {
                             onClick={() => void handleAskAi(q.id)}
                             className="shrink-0"
                           >
-                            <Sparkles className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
-                            {aiBusy === q.id ? 'Drafting...' : 'Generate AI Draft'}
+                            <ClipboardCheck className="w-3.5 h-3.5 text-[var(--brand)]" aria-hidden="true" />
+                            {aiBusy === q.id ? 'Drafting...' : 'Draft AI rubric'}
                           </Button>
                         </div>
 
@@ -434,19 +470,19 @@ export function GradingWorkspace() {
                           <div className="p-4 rounded-2xl border border-dashed border-[var(--brand)]/45 bg-[var(--brand-soft)] space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                               <div className="flex items-center gap-2">
-                                <Badge variant="brand" icon={<Sparkles className="w-3 h-3" aria-hidden="true" />}>
-                                  AI Suggestion (Draft)
+                                <Badge variant="brand" icon={<ClipboardCheck className="w-3 h-3" aria-hidden="true" />}>
+                                  AI suggestion (editable draft)
                                 </Badge>
                                 <span className="text-xs font-mono font-bold tabular-nums text-[var(--ink)]">
                                   {sug.totalSuggested} / {sug.maxTotal} pts
                                 </span>
                               </div>
                               <Button variant="secondary" size="sm" onClick={() => applyAiSuggestion(q.id)}>
-                                Copy Draft to Faculty Scores
+                                Copy draft to scores
                               </Button>
                             </div>
                             {sug.source === 'local-fallback' && sug.notice && (
-                              <p className="text-[11px] text-[#B45309] dark:text-[#FBBF24] font-medium">
+                              <p className="text-[11px] text-[var(--amber-ink)] font-medium">
                                 {sug.notice}
                               </p>
                             )}
@@ -457,15 +493,15 @@ export function GradingWorkspace() {
                         )}
 
                         {/* Distinct Final Faculty Score Panel */}
-                        <div className="p-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] space-y-4">
+                        <div className="p-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] space-y-4">
                           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
                             <div className="flex items-center gap-2">
-                              <UserCheck className="w-4 h-4 text-[#10B981]" aria-hidden="true" />
+                              <UserCheck className="w-4 h-4 text-[var(--mint-ink)]" aria-hidden="true" />
                               <span className="text-xs font-bold text-[var(--ink)]">
-                                Final Faculty Score
+                                Final faculty score
                               </span>
                             </div>
-                            <span className="text-xs font-mono font-bold tabular-nums text-[#047857] dark:text-[#34D399]">
+                            <span className="text-xs font-mono font-bold tabular-nums text-[var(--mint-ink)]">
                               {facultyQuestionTotal} / {q.points} pts
                             </span>
                           </div>
@@ -511,9 +547,16 @@ export function GradingWorkspace() {
                                   aria-label={`${c.name} score slider`}
                                   className="w-full accent-[var(--brand)] cursor-pointer"
                                 />
-                                {c.justification && (
-                                  <p className="text-[11px] text-[var(--muted)]">{c.justification}</p>
-                                )}
+                                <input
+                                  type="text"
+                                  value={c.justification || ''}
+                                  onChange={(e) =>
+                                    handleJustificationChange(q.id, c.criterionId, e.target.value)
+                                  }
+                                  placeholder="Optional criterion note..."
+                                  aria-label={`${c.name} note`}
+                                  className="field-input px-3 py-1.5 text-[11px] text-[var(--muted)]"
+                                />
                               </div>
                             ))}
                           </div>

@@ -2,7 +2,6 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Building2, LifeBuoy, Radio, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { EmptyState, KpiCard, StatusText } from '../../components/StateCards';
-import { Badge } from '../../components/ui';
 
 export function AdminDashboard() {
   const { data, user, darkMode, presenceMap, setActivePage } = useApp();
@@ -27,23 +26,16 @@ export function AdminDashboard() {
   ];
   const hasFootprint = footprintData.some((d) => d.count > 0);
 
-  const gridColor = darkMode ? 'rgba(255,255,255,0.09)' : '#E4E7F0';
-  const tickColor = darkMode ? '#94A3B8' : '#5B6478';
+  const gridColor = darkMode ? 'rgba(255,255,255,0.09)' : '#E2DFF0';
+  const tickColor = darkMode ? '#B4B0CC' : '#575270';
   const barColor = darkMode ? '#8B6BFF' : '#6C3BFF';
 
   return (
     <div className="space-y-6">
       <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-xs font-mono font-semibold text-[var(--brand)]">
-            Institution Admin · {user.institutionalId}
-          </p>
-          {activeExams.length > 0 && (
-            <Badge variant="lime" dot>
-              {activeExams.length} Live Now
-            </Badge>
-          )}
-        </div>
+        <p className="text-xs font-mono font-semibold text-[var(--muted)]">
+          Institution admin · {user.institutionalId}
+        </p>
         <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--ink)] mt-1">
           Institutional Oversight
         </h1>

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { CriterionScore, ExamSession, FlagSeverity, IntegrityFlag, Submission } from '../types.ts';
+import type { CameraState, CriterionScore, ExamSession, FlagSeverity, IntegrityFlag, Submission } from '../types.ts';
 import { safeParseJson } from './schema.ts';
 
 export function loadSessions(db: DatabaseSync): ExamSession[] {
@@ -33,6 +33,7 @@ export function loadSessions(db: DatabaseSync): ExamSession[] {
       handshakeKey: String(r.handshake_key),
       status: String(r.status) as ExamSession['status'],
       cameraActive: Boolean(r.camera_active),
+      cameraState: (r.camera_state ? String(r.camera_state) : r.camera_active ? 'on' : 'off') as CameraState,
       lastHeartbeatAt: String(r.last_heartbeat_at),
       lastFrameLabel: String(r.last_frame_label || ''),
       currentQuestionIndex: Number(r.current_question_index || 0),
@@ -56,18 +57,19 @@ export function loadSessions(db: DatabaseSync): ExamSession[] {
 function getUpsertSessionStmt(db: DatabaseSync) {
   return db.prepare(`
     INSERT INTO exam_sessions (
-      id, exam_id, student_id, handshake_key, status, camera_active,
+      id, exam_id, student_id, handshake_key, status, camera_active, camera_state,
       last_heartbeat_at, last_frame_label, current_question_index, total_questions,
       answered_count, time_remaining_seconds, expires_at, risk_score, trust_score,
       draft_answers_json, draft_revision, flagged_question_ids_json, warnings_json,
       started_at, submitted_at, sort_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       exam_id = excluded.exam_id,
       student_id = excluded.student_id,
       handshake_key = excluded.handshake_key,
       status = excluded.status,
       camera_active = excluded.camera_active,
+      camera_state = excluded.camera_state,
       last_heartbeat_at = excluded.last_heartbeat_at,
       last_frame_label = excluded.last_frame_label,
       current_question_index = excluded.current_question_index,
@@ -95,6 +97,7 @@ function bindSession(stmt: ReturnType<DatabaseSync['prepare']>, s: ExamSession, 
     s.handshakeKey,
     s.status,
     s.cameraActive ? 1 : 0,
+    s.cameraState || (s.cameraActive ? 'on' : 'off'),
     s.lastHeartbeatAt,
     s.lastFrameLabel || '',
     s.currentQuestionIndex || 0,
@@ -126,6 +129,7 @@ export function updateSessionHeartbeatRow(db: DatabaseSync, session: ExamSession
       UPDATE exam_sessions
       SET last_heartbeat_at = ?,
           camera_active = ?,
+          camera_state = ?,
           last_frame_label = ?,
           time_remaining_seconds = ?
       WHERE id = ?
@@ -133,6 +137,7 @@ export function updateSessionHeartbeatRow(db: DatabaseSync, session: ExamSession
     .run(
       session.lastHeartbeatAt,
       session.cameraActive ? 1 : 0,
+      session.cameraState || (session.cameraActive ? 'on' : 'off'),
       session.lastFrameLabel || '',
       session.timeRemainingSeconds || 0,
       session.id

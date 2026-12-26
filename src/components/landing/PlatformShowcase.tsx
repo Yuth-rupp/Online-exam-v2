@@ -3,6 +3,7 @@ import {
   Activity,
   Building2,
   Check,
+  ClipboardCheck,
   Database,
   Eye,
   Focus,
@@ -10,7 +11,6 @@ import {
   Keyboard,
   Shield,
   ShieldCheck,
-  Sparkles,
   Users,
   Wifi,
 } from 'lucide-react';
@@ -71,7 +71,7 @@ const ROLE_TABS: Array<{
         text: 'Send one-click focus reminders or step in when an integrity flag appears.',
       },
       {
-        icon: Sparkles,
+        icon: ClipboardCheck,
         title: 'AI rubric drafts',
         text: 'Review drafted criterion scores and feedback while keeping full control of final grades.',
       },
@@ -165,10 +165,10 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveRole(tab.id)}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      ? 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--border-strong)]'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)] border border-transparent'
                   }`}
                 >
                   {tab.label}
@@ -217,28 +217,28 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
             </button>
           </div>
 
-          {/* Right: ONE Crisp, Uncluttered Preview Card per Role */}
+          {/* Right: ONE Crisp, Flat Preview Card per Role */}
           <div className="lg:col-span-7">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[0_20px_50px_-24px_rgba(15,23,42,0.12)] dark:shadow-[0_24px_60px_-24px_rgba(0,0,0,0.5)] overflow-hidden">
+            <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] overflow-hidden">
               {activeRole === 'student' && (
                 <>
-                  <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
-                    <span className="text-xs font-mono font-semibold text-[var(--muted)]">Q7 of 15</span>
-                    <span className="text-xs font-medium text-[#059669] dark:text-[#34D399]">
-                      Saved 2s ago
+                  <div className="px-6 py-4 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between gap-3">
+                    <span className="text-xs font-mono font-semibold text-[var(--muted)]">Sample · Q7 of 15</span>
+                    <span className="text-xs font-semibold text-[var(--mint-ink)]">
+                      Auto-saved locally
                     </span>
                   </div>
                   <div className="p-6 sm:p-8 space-y-5">
-                    <p className="text-base font-semibold text-[var(--ink)] leading-snug">
+                    <p className="text-base font-bold font-display text-[var(--ink)] leading-snug">
                       Why does Third Normal Form reduce update anomalies in relational databases?
                     </p>
-                    <p className="text-sm text-[var(--muted)] leading-relaxed border-l-2 border-[var(--brand)] pl-4">
-                      Removing transitive dependencies ensures each fact lives in one table, so a single update keeps every related record consistent without conflicting copies.
+                    <p className="text-sm text-[var(--muted)] leading-relaxed p-4 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+                      Removing transitive dependencies keeps each fact in one table, so a single update leaves every related record consistent without conflicting copies.
                     </p>
                   </div>
                   <div className="px-6 py-4 border-t border-[var(--border)] flex items-center justify-between">
                     <span className="text-sm font-medium text-[var(--muted)]">Previous</span>
-                    <span className="px-4 py-1.5 rounded-lg bg-[var(--brand)] text-white text-sm font-semibold">
+                    <span className="px-4 py-2 rounded-xl bg-[var(--brand)] text-white text-sm font-semibold">
                       Next
                     </span>
                   </div>
@@ -247,20 +247,17 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
 
               {activeRole === 'teacher' && (
                 <>
-                  <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
-                    <span className="text-sm font-semibold text-[var(--ink)]">CS-301 Live Room</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]">
-                      <span className="w-2 h-2 rounded-full bg-[#C8F560] ring-1 ring-[#0F172A]/15" aria-hidden="true" />
-                      3 students
-                    </span>
+                  <div className="px-6 py-4 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between gap-3">
+                    <span className="text-sm font-bold font-display text-[var(--ink)]">Sample Room Queue</span>
+                    <span className="text-xs font-medium text-[var(--muted)]">Interactive preview</span>
                   </div>
                   <div className="divide-y divide-[var(--border)]">
                     <div className="px-6 py-4 flex items-center justify-between gap-4">
                       <div>
                         <p className="text-sm font-semibold text-[var(--ink)]">Anika Rao</p>
-                        <p className="text-xs text-[var(--muted)]">In Exam</p>
+                        <p className="text-xs text-[var(--muted)]">In exam</p>
                       </div>
-                      <span className="font-mono text-sm font-semibold tabular-nums text-[#059669] dark:text-[#34D399]">
+                      <span className="font-mono text-sm font-semibold tabular-nums text-[var(--mint-ink)]">
                         98%
                       </span>
                     </div>
@@ -268,14 +265,14 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
                     <div className="px-6 py-4 flex items-center justify-between gap-4">
                       <div>
                         <p className="text-sm font-semibold text-[var(--ink)]">Lucas Silva</p>
-                        <p className="text-xs text-[var(--muted)]">{approvedLucas ? 'In Exam' : 'Waiting'}</p>
+                        <p className="text-xs text-[var(--muted)]">{approvedLucas ? 'Approved' : 'Waiting for approval'}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setApprovedLucas((v) => !v)}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[36px] px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                           approvedLucas
-                            ? 'bg-[#10B981]/12 text-[#059669] dark:text-[#34D399]'
+                            ? 'bg-[var(--mint-soft)] text-[var(--mint-ink)] border border-[var(--mint-border)]'
                             : 'bg-[var(--brand)] text-white hover:bg-[var(--brand-hover)]'
                         }`}
                       >
@@ -286,15 +283,15 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
                     <div className="px-6 py-4 flex items-center justify-between gap-4">
                       <div>
                         <p className="text-sm font-semibold text-[var(--ink)]">Maya Lin</p>
-                        <p className="text-xs text-[#B45309] dark:text-[#FBBF24]">1 Alert</p>
+                        <p className="text-xs text-[var(--amber-ink)]">1 focus alert</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => setWarnedMaya((v) => !v)}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[36px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                           warnedMaya
-                            ? 'border-[#F59E0B]/40 bg-[#F59E0B]/12 text-[#B45309] dark:text-[#FBBF24]'
-                            : 'border-[var(--border)] text-[var(--ink)] hover:bg-[var(--surface-2)]'
+                            ? 'border-[var(--amber-border)] bg-[var(--amber-soft)] text-[var(--amber-ink)]'
+                            : 'border-[var(--border-strong)] text-[var(--ink)] hover:bg-[var(--surface-2)]'
                         }`}
                       >
                         {warnedMaya ? 'Warned' : 'Warn'}
@@ -306,17 +303,15 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
 
               {activeRole === 'admin' && (
                 <>
-                  <div className="px-6 py-5 border-b border-[var(--border)] flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-semibold text-[var(--ink)]">Campus Overview</span>
-                    <span className="font-mono text-2xl font-extrabold tabular-nums text-[var(--ink)]">
-                      1,420 <span className="font-sans text-xs font-medium text-[var(--muted)]">Active Students</span>
-                    </span>
+                  <div className="px-6 py-5 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-baseline justify-between gap-3">
+                    <span className="text-sm font-bold font-display text-[var(--ink)]">Institution Exam Policy</span>
+                    <span className="text-xs font-medium text-[var(--muted)]">Interactive preview</span>
                   </div>
                   <div className="divide-y divide-[var(--border)]">
                     {[
-                      { label: 'Fullscreen Lock', checked: fullscreenOn, toggle: () => setFullscreenOn((v) => !v) },
-                      { label: 'Proctor Handshake', checked: handshakeOn, toggle: () => setHandshakeOn((v) => !v) },
-                      { label: 'Auto-Submit Limit', checked: autoSubmitOn, toggle: () => setAutoSubmitOn((v) => !v) },
+                      { label: 'Fullscreen lock', checked: fullscreenOn, toggle: () => setFullscreenOn((v) => !v) },
+                      { label: 'Proctor handshake', checked: handshakeOn, toggle: () => setHandshakeOn((v) => !v) },
+                      { label: 'Auto-submit on limit', checked: autoSubmitOn, toggle: () => setAutoSubmitOn((v) => !v) },
                     ].map((policy) => (
                       <div key={policy.label} className="px-6 py-4 flex items-center justify-between gap-4">
                         <span className="text-sm font-medium text-[var(--ink)]">{policy.label}</span>
@@ -326,13 +321,13 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
                           aria-checked={policy.checked}
                           aria-label={policy.label}
                           onClick={policy.toggle}
-                          className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
-                            policy.checked ? 'bg-[var(--brand)]' : 'bg-[var(--surface-2)] border border-[var(--border)]'
+                          className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                            policy.checked ? 'bg-[var(--brand)]' : 'bg-[var(--surface-2)] border border-[var(--border-strong)]'
                           }`}
                         >
                           <span
-                            className={`block w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
-                              policy.checked ? 'translate-x-5' : 'translate-x-1'
+                            className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                              policy.checked ? 'translate-x-6' : 'translate-x-1'
                             }`}
                           />
                         </button>
@@ -344,35 +339,31 @@ export function PlatformShowcase({ onOpenAuth }: PlatformShowcaseProps) {
 
               {activeRole === 'super_admin' && (
                 <div className="divide-y divide-[var(--border)]">
-                  <div className="px-6 py-5 flex items-center justify-between gap-4">
+                  <div className="px-6 py-5 bg-[var(--surface-2)] flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
                       <ShieldCheck className="w-5 h-5 text-[var(--brand)] shrink-0" aria-hidden="true" />
                       <div>
-                        <p className="text-sm font-semibold text-[var(--ink)]">2 Campuses Active</p>
-                        <p className="text-xs text-[var(--muted)]">All systems healthy</p>
+                        <p className="text-sm font-bold font-display text-[var(--ink)]">Governance preview</p>
+                        <p className="text-xs text-[var(--muted)]">Scoped institutions and audit history</p>
                       </div>
                     </div>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#059669] dark:text-[#34D399]">
-                      <span className="w-2 h-2 rounded-full bg-[#C8F560] ring-1 ring-[#0F172A]/15" aria-hidden="true" />
-                      Healthy
-                    </span>
                   </div>
 
                   <div className="px-6 py-4 flex items-center justify-between gap-4">
                     <div>
                       <p className="text-xs font-mono font-semibold text-[var(--brand)]">PASSWORD_RESET_REDEEMED</p>
-                      <p className="text-sm text-[var(--ink)] mt-0.5">Admin recovery completed and old sessions revoked.</p>
+                      <p className="text-sm text-[var(--ink)] mt-0.5">One-time recovery code used and older sessions revoked.</p>
                     </div>
-                    <span className="text-xs text-[var(--muted)] font-mono shrink-0">2m ago</span>
+                    <span className="text-xs text-[var(--muted)] font-mono shrink-0">Sample</span>
                   </div>
 
                   <div className="px-6 py-4 flex items-center justify-between gap-4">
                     <div>
-                      <p className="text-sm font-semibold text-[var(--ink)]">Verified Backup · Ready</p>
-                      <p className="text-xs text-[var(--muted)]">SHA-256 checksum confirmed</p>
+                      <p className="text-sm font-semibold text-[var(--ink)]">Daily SQLite backup</p>
+                      <p className="text-xs text-[var(--muted)]">SHA-256 checksum and integrity check verified before download.</p>
                     </div>
-                    <span className="px-3 py-1 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] text-xs font-semibold shrink-0">
-                      Download
+                    <span className="text-xs font-semibold text-[var(--mint-ink)] shrink-0">
+                      Protected
                     </span>
                   </div>
                 </div>

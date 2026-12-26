@@ -146,6 +146,7 @@ export class SqliteStateRepository implements StateRepository {
     this.ensureColumn('password_reset_requests', 'temp_code_expires_at', 'TEXT');
     this.ensureColumn('password_reset_requests', 'temp_code_redeemed_at', 'TEXT');
     this.ensureColumn('exam_sessions', 'draft_revision', 'INTEGER NOT NULL DEFAULT 0');
+    this.ensureColumn('exam_sessions', 'camera_state', "TEXT NOT NULL DEFAULT 'off'");
     try {
       this.db.exec(
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_submissions_session_id_unique ON submissions(session_id) WHERE session_id IS NOT NULL'

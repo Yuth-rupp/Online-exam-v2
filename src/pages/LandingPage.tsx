@@ -40,11 +40,11 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col">
-      {/* Minimal Sticky Header */}
-      <header className="sticky top-0 z-50 h-16 px-4 sm:px-6 bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--border)] flex items-center">
+      {/* Minimal Sticky Flat Header */}
+      <header className="sticky top-0 z-50 h-16 px-4 sm:px-6 bg-[var(--surface)] border-b border-[var(--border)] flex items-center">
         <div className="max-w-6xl mx-auto w-full flex items-center justify-between gap-4">
           <a href="#/" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-            <span className="w-8 h-8 rounded-lg bg-[var(--brand)] text-white flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-full bg-[var(--brand)] text-white flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
             </span>
             <span className="text-[15px] font-bold font-display tracking-tight text-[var(--ink)]">
@@ -67,12 +67,12 @@ export function LandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={toggleDarkMode}
               aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="w-9 h-9 flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors cursor-pointer"
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -82,14 +82,14 @@ export function LandingPage() {
                 <button
                   type="button"
                   onClick={() => openAuthModal('login')}
-                  className="hidden sm:inline-flex text-sm font-medium text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer whitespace-nowrap px-2 py-1.5"
+                  className="hidden sm:inline-flex min-h-[40px] items-center text-sm font-semibold text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer whitespace-nowrap px-2.5"
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={handleGetStarted}
-                  className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center px-4 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Get Started
                 </button>
@@ -100,10 +100,9 @@ export function LandingPage() {
       </header>
 
       <main className="flex-1">
-        {/* Section 2: Calm, Organized Hero */}
-        <section className="relative py-16 lg:py-24 overflow-hidden">
-          <div className="pointer-events-none absolute inset-0 ambient-glow" aria-hidden="true" />
-          <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
+        {/* Flat Paper Hero */}
+        <section className="py-12 sm:py-16 lg:py-24">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6">
             <HeroSection
               needsSetup={needsSetup}
               demoModeEnabled={demoModeEnabled}
@@ -114,20 +113,29 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Section 3: One Unified "Explore by Role" Section */}
+        {/* Unified Explore by Role Section */}
         <PlatformShowcase onOpenAuth={(mode) => openAuthModal(mode)} />
 
-        {/* Section 4: Simple 3-Step Strip */}
+        {/* Simple 3-Step Strip */}
         <section id="how-it-works" className="border-t border-[var(--border)] py-16 lg:py-20">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
-            <h2 className="text-2xl sm:text-3xl font-extrabold font-display tracking-tight text-[var(--ink)]">
+            <h2 className="text-2xl sm:text-3xl font-extrabold font-display tracking-tight text-[var(--ink)] text-balance">
               How exam day works
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
-              {STEPS.map((step) => (
-                <div key={step.num} className="space-y-2.5">
-                  <span className="font-mono text-sm font-bold text-[var(--brand)]">{step.num}</span>
+              {STEPS.map((step, idx) => (
+                <div key={step.num} className="space-y-3">
+                  <span
+                    className={`inline-flex items-center justify-center w-9 h-9 rounded-full font-mono text-xs font-bold ${
+                      idx === 1
+                        ? 'bg-[var(--brand)] text-white'
+                        : 'border-2 border-[var(--border-strong)] text-[var(--ink)] bg-[var(--surface)]'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {step.num}
+                  </span>
                   <h3 className="text-base font-bold font-display text-[var(--ink)]">{step.title}</h3>
                   <p className="text-sm text-[var(--muted)] leading-relaxed">{step.detail}</p>
                 </div>

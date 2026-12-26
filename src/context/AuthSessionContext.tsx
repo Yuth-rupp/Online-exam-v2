@@ -495,6 +495,15 @@ export function AuthSessionProvider({ children }: { children: React.ReactNode })
                           lastHeartbeatAt: String(p.lastHeartbeatAt || s.lastHeartbeatAt),
                           lastFrameLabel: String(p.lastFrameLabel || s.lastFrameLabel),
                           cameraActive: Boolean(p.cameraActive ?? s.cameraActive),
+                          cameraState: (p.cameraState as ExamSession['cameraState']) || s.cameraState,
+                          lastSnapshotAt:
+                            typeof p.lastSnapshotAt === 'string' || p.lastSnapshotAt === null
+                              ? p.lastSnapshotAt
+                              : s.lastSnapshotAt,
+                          snapshotCount:
+                            typeof p.snapshotCount === 'number'
+                              ? p.snapshotCount
+                              : s.snapshotCount,
                           timeRemainingSeconds:
                             typeof p.timeRemainingSeconds === 'number'
                               ? p.timeRemainingSeconds
